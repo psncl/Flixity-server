@@ -13,9 +13,10 @@ public interface IMovieSiteIdClient
     /// <param name="imdbIds">IMDb IDs, such as "tt0137523". IDs in any other format are skipped.</param>
     /// <param name="cancellationToken">Cancels the lookup</param>
     /// <returns>
-    /// Site IDs by IMDb ID. Movies the source doesn't know are left out. Empty if the source fails,
-    /// because missing IDs only mean search links: it never throws except when cancelled.
+    /// Site IDs by IMDb ID. Movies the source doesn't know are left out, so the result can be empty.
+    /// Null if the source fails: it never throws except when cancelled, because for a search missing IDs
+    /// only mean search links, while the backfill command needs to tell a failure from "nothing known".
     /// </returns>
-    public Task<IReadOnlyDictionary<string, MovieSiteIds>> FindSiteIdsAsync(IReadOnlyCollection<string> imdbIds,
+    public Task<IReadOnlyDictionary<string, MovieSiteIds>?> FindSiteIdsAsync(IReadOnlyCollection<string> imdbIds,
         CancellationToken cancellationToken = default);
 }

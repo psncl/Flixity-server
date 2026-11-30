@@ -2,7 +2,7 @@
 
 ## 1. Report Wikidata failures
 
-- [ ] 1.1 Make `IMovieSiteIdClient.FindSiteIdsAsync` return null when Wikidata fails and an empty dictionary when it answers with nothing, and have the search handler treat null as no IDs; verify the Wikidata client's unit tests for each failure now expect null, a test that a successful answer with no rows is empty and not null, and that the integration tests for an unavailable ID source still pass
+- [x] 1.1 Make `IMovieSiteIdClient.FindSiteIdsAsync` return null when Wikidata fails and an empty dictionary when it answers with nothing, and have the search handler treat null as no IDs; verify the Wikidata client's unit tests for each failure now expect null, a test that a successful answer with no rows is empty and not null, and that the integration tests for an unavailable ID source still pass
 
 ## 2. Backfill command
 
