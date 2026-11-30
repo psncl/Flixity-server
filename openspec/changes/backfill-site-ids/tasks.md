@@ -11,7 +11,7 @@
 
 ## 3. Real-service check
 
-- [ ] 3.1 Run all tests, then run the command against the development database with the real Wikidata; verify the report's counts, that existing IDs are unchanged, and that a second run updates nothing
+- [x] 3.1 Run all tests, then run the command against the development database with the real Wikidata; verify the report's counts, that existing IDs are unchanged, and that a second run updates nothing
 
 ## Workflow follow-up
 
