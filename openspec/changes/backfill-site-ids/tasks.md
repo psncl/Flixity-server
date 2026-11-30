@@ -6,7 +6,7 @@
 
 ## 2. Backfill command
 
-- [ ] 2.1 Add a `SiteIdBackfill` slice that looks up every Movie missing a site ID in batches of 50 ordered by `Id`, fills only null IDs, saves each batch, and stops at the first failed batch with a report of checked, updated and failed; verify integration tests with the fake client for every scenario in the spec's "Fill in missing site IDs on request", and that a saved result shows the new direct links afterwards
+- [x] 2.1 Add a `SiteIdBackfill` slice that looks up every Movie missing a site ID in batches of 50 ordered by `Id`, fills only null IDs, saves each batch, and stops at the first failed batch with a report of checked, updated and failed; verify integration tests with the fake client for every scenario in the spec's "Fill in missing site IDs on request", and that a saved result shows the new direct links afterwards
 - [ ] 2.2 Run the command from `src/Program.cs` when started with `backfill-site-ids`, printing the report and exiting with 0, or 1 on failure, without starting the web server; document it in `README.md` and add the slice to `CLAUDE.md`'s Structure and the change to its build order; verify by running the documented command against the development database and checking that no web server starts
 
 ## 3. Real-service check
