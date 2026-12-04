@@ -36,6 +36,9 @@ public class TelemetryCapture
     public void ConfigureApi(IWebHostBuilder builder)
     {
         builder.UseSetting(TelemetryExporters.OtlpEndpointSetting, UnreachableOtlpEndpoint);
+        // Milliseconds. The exporter retries a refused connection until this runs out, and each test's API
+        // waits for that when it stops. The default, 10 seconds, made every test about 2 seconds slower.
+        builder.UseSetting("OTEL_EXPORTER_OTLP_TIMEOUT", "100");
         builder.UseSetting(TelemetryExporters.AzureMonitorSetting, "");
         builder.ConfigureTestServices(services =>
         {
