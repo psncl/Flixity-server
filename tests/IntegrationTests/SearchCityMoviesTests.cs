@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -32,12 +33,14 @@ public class SearchCityMoviesTests : IAsyncLifetime
     private readonly IMovieInfoClient _movies = Substitute.For<IMovieInfoClient>();
     private readonly IMovieSiteIdClient _siteIds = Substitute.For<IMovieSiteIdClient>();
     private readonly SaveBarrier _saveBarrier = new();
+    private readonly TelemetryCapture _telemetry = new();
     private readonly WebApplicationFactory<Program> _api;
 
     public SearchCityMoviesTests(DatabaseFixture database)
     {
         _database = database;
-        _api = new ApiFactory(database).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        _api = new ApiFactory(database).WithWebHostBuilder(builder => _telemetry.ConfigureApi(builder
+            .ConfigureTestServices(services =>
         {
             services.AddSingleton(_geocoder);
             services.AddSingleton(_llm);
@@ -45,7 +48,7 @@ public class SearchCityMoviesTests : IAsyncLifetime
             services.AddSingleton(_siteIds);
             services.AddSingleton<IStartupFilter, TestIpFilter>();
             services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(_saveBarrier));
-        }));
+        })));
 
         _geocoder.GetByIdAsync(default).ReturnsForAnyArgs(call => City(call.Arg<int>()));
         LlmSuggests("A", "B");
@@ -593,6 +596,129 @@ public class SearchCityMoviesTests : IAsyncLifetime
         UncachedSearchLimiter.Window.Should().Be(TimeSpan.FromMinutes(60));
     }
 
+    // Search event
+
+    [Fact]
+    public async Task FirstSearch_EventHasLlmAndCounts()
+    {
+        LlmSuggests("A", "B", "C");
+        _movies.FindMovieAsync("C", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns((MovieInfo?)null);
+
+        await SearchOkAsync();
+
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Saved, suggested: 3, saved: 2);
+    }
+
+    [Fact]
+    public async Task SavedResult_EventIsCached_WithoutLlm()
+    {
+        await SearchOkAsync();
+
+        await SearchOkAsync();
+
+        ShouldBeEvent(SearchEvents()[1], SearchEvent.Cached);
+    }
+
+    [Fact]
+    public async Task PartialResult_EventHasSuggestedAndNoneSaved()
+    {
+        _movies.FindMovieAsync("B", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new MovieInfoUnavailableException("down"));
+
+        (await SearchOkAsync()).Partial.Should().BeTrue();
+
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Partial, suggested: 2, saved: 0);
+    }
+
+    [Fact]
+    public async Task NoMovieSurvives_EventIsEmpty()
+    {
+        _movies.FindMovieAsync(default!, default).ReturnsForAnyArgs((MovieInfo?)null);
+
+        await SearchOkAsync();
+
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Empty, suggested: 2, saved: 0);
+    }
+
+    [Fact]
+    public async Task UnknownCity_EventIsCityNotFound()
+    {
+        _geocoder.GetByIdAsync(default).ReturnsForAnyArgs((CityInfo?)null);
+
+        (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.CityNotFound);
+    }
+
+    [Fact]
+    public async Task LimitExceeded_EventIsRateLimited()
+    {
+        await UsePermitsAsync(UncachedSearchLimiter.Limit);
+
+        (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        ShouldBeEvent(SearchEvents().Last(), SearchEvent.RateLimited);
+    }
+
+    [Fact]
+    public async Task GeocoderUnavailable_EventIsUnavailable_WithoutLlm()
+    {
+        _geocoder.GetByIdAsync(default).ThrowsAsyncForAnyArgs(new GeocoderUnavailableException("down"));
+
+        (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Unavailable);
+    }
+
+    [Fact]
+    public async Task LlmUnavailable_EventIsUnavailable_WithLlm()
+    {
+        _llm.GetMoviesFilmedInAsync(default!).ThrowsAsyncForAnyArgs(new LlmUnavailableException("down"));
+
+        (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Unavailable, suggested: 0, saved: 0);
+    }
+
+    [Fact]
+    public async Task UnexpectedFailure_EventIsError()
+    {
+        // As when the database is unavailable: nothing expects it, so it ends the request.
+        _saveBarrier.FailOnceWith(new InvalidOperationException("database down"));
+
+        (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Error, suggested: 2, saved: 0);
+    }
+
+    [Theory]
+    [InlineData(SearchEvent.Saved, SearchEvent.Cached)]
+    [InlineData(SearchEvent.Partial, SearchEvent.Partial)]
+    public async Task SimultaneousSearches_EachHaveAnEvent_OnlyOneWithLlm(string first, string waiting)
+    {
+        if (first == SearchEvent.Partial)
+            _movies.FindMovieAsync("B", Arg.Any<int>(), Arg.Any<CancellationToken>())
+                .ThrowsAsync(new MovieInfoUnavailableException("down"));
+        var llmMayAnswer = new TaskCompletionSource();
+        _llm.GetMoviesFilmedInAsync(default!).ReturnsForAnyArgs(async _ =>
+        {
+            await llmMayAnswer.Task;
+            return (IReadOnlyList<MovieSuggestion>)[Suggestion("A"), Suggestion("B")];
+        });
+
+        var searches = Enumerable.Range(0, 2).Select(_ => SearchOkAsync()).ToList();
+        await Task.Delay(300); // Let the other reach the lock
+        llmMayAnswer.SetResult();
+        await Task.WhenAll(searches);
+
+        var events = SearchEvents();
+        events.Should().HaveCount(2);
+        ShouldBeEvent(events.Single(e => e.ContainsKey("LlmModel")), first, suggested: 2,
+            saved: first == SearchEvent.Saved ? 2 : 0);
+        ShouldBeEvent(events.Single(e => !e.ContainsKey("LlmModel")), waiting);
+        await _llm.ReceivedWithAnyArgs(1).GetMoviesFilmedInAsync(default!);
+    }
+
     // Retired endpoints
 
     [Fact]
@@ -606,6 +732,34 @@ public class SearchCityMoviesTests : IAsyncLifetime
     }
 
     // Helpers
+
+    /// <summary>The fields of each search event so far, checking that each is a single Information log.</summary>
+    private List<Dictionary<string, string?>> SearchEvents()
+    {
+        var events = _telemetry.Logs.GetSnapshot().Where(log => log.Id.Name == "CitySearch").ToList();
+        events.Should().OnlyContain(log => log.Level == LogLevel.Information);
+        return events.Select(log => log.StructuredState!.ToDictionary(field => field.Key, field => field.Value))
+            .ToList();
+    }
+
+    /// <summary>Without suggested and saved counts, the event must have no LLM fields at all.</summary>
+    private static void ShouldBeEvent(Dictionary<string, string?> fields, string outcome, int? suggested = null,
+        int? saved = null)
+    {
+        fields["GeoNamesId"].Should().Be(CityId.ToString());
+        fields["Outcome"].Should().Be(outcome);
+        long.Parse(fields["DurationMs"]!).Should().BeGreaterThanOrEqualTo(0);
+        if (suggested is null)
+        {
+            fields.Keys.Should().NotContain(["LlmProvider", "LlmModel", "MoviesSuggested", "MoviesSaved"]);
+            return;
+        }
+
+        fields["LlmProvider"].Should().Be("OpenAI");
+        fields["LlmModel"].Should().Be("gpt-6-luna");
+        fields["MoviesSuggested"].Should().Be(suggested.ToString());
+        fields["MoviesSaved"].Should().Be(saved.ToString());
+    }
 
     private static CityInfo City(int id) => new(id, "Testville", null, "Testland", "TL");
 
