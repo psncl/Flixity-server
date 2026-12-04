@@ -221,6 +221,8 @@ Two settings choose where logs and traces are sent. Each is used only when set, 
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: an OpenTelemetry (OTLP) receiver, such as the Aspire dashboard in step 6 of Local setup. If nothing is listening there, the API still answers normally.
 - `APPLICATIONINSIGHTS_CONNECTION_STRING`: Azure Monitor (Application Insights), for production.
 
+`OTEL_SERVICE_NAME` in `src/appsettings.json` names the API in telemetry (`flixity-server`).
+
 The first search of a city costs money (one LLM call) and OMDb quota. Its result is saved permanently. To search a city again from scratch, delete its `FilmingLocations` and set its `GeneratedAt` to null.
 
 ## Tests

@@ -3,6 +3,9 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 using server.Common.Database;
 using server.Common.Telemetry;
 
@@ -44,5 +47,17 @@ public class TelemetryConfigurationTests(DatabaseFixture database) : IAsyncLifet
         var response = await _api.CreateClient().PostAsync($"/cities/{CityId}/search", null);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Telemetry_IsNamedFlixityServer()
+    {
+        var telemetry = new TelemetryCapture();
+        await using var api = new ApiFactory(database).WithWebHostBuilder(telemetry.ConfigureApi);
+
+        // The resource describes the app, and is sent with every span, log and metric.
+        var resource = api.Services.GetRequiredService<TracerProvider>().GetResource();
+
+        resource.Attributes.Should().Contain(new KeyValuePair<string, object>("service.name", "flixity-server"));
     }
 }

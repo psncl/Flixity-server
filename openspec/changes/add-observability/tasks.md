@@ -5,6 +5,7 @@
 - [x] 1.1 Add `Microsoft.OpenTelemetry` with incoming request, outbound HTTP and log export. Export over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and to Azure Monitor only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set. Verify an integration test that the app starts and a saved search works with neither set
 - [x] 1.2 Add a test helper that captures the API's logs (`FakeLogCollector`) and traces (in-memory exporter) in integration tests. Verify a test that a request to the featured Cities endpoint produces a request trace and that the helper sees it
 - [x] 1.3 Document running the Aspire dashboard in Docker and the two settings in `README.md`. Verify, following the README, that a featured Cities request shows up in the dashboard, and that searches still answer normally with the endpoint set but the dashboard stopped
+- [x] 1.4 Name the service `flixity-server` in telemetry with `OTEL_SERVICE_NAME` in `src/appsettings.json`, so the dashboard and Application Insights don't show `unknown_service:server`. Verify an integration test that the API's telemetry resource has that `service.name`
 
 ## 2. Privacy
 
