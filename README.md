@@ -164,10 +164,10 @@ You need the .NET SDK (10 or later), the .NET 10 and ASP.NET Core 10 runtimes, a
    docker compose up -d --wait
    ```
 
-2. Store the connection string in user secrets. This password is for the local container only:
+2. Store the connection string in user secrets. This password is for the local container only. The host is `127.0.0.1` because the container listens on IPv4 only (see `compose.yaml`); with `localhost`, Windows tries IPv6 first and each new connection waits about 2 seconds:
 
    ```powershell
-   dotnet user-secrets set "ConnectionStrings:Database" "Host=localhost;Port=5433;Database=flixity;Username=flixity;Password=flixity-local" --project src/server.csproj
+   dotnet user-secrets set "ConnectionStrings:Database" "Host=127.0.0.1;Port=5433;Database=flixity;Username=flixity;Password=flixity-local" --project src/server.csproj
    ```
 
 3. Store the API keys. City lookup works without them, but searching a new city needs both:
