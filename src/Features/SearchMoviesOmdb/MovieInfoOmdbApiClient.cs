@@ -121,6 +121,8 @@ public partial class MovieInfoOmdbApiClient(HttpClient client, IOptions<OmdbOpti
     /// <returns>Null if OMDb has no such movie.</returns>
     private async Task<OmdbApiResponse?> GetAsync(string query, CancellationToken cancellationToken)
     {
+        // .NET leaves query strings out of HttpClient's logs and spans, so the key isn't recorded.
+        // TelemetryPrivacyTests checks this.
         var apiKey = Uri.EscapeDataString(options.Value.ApiKey);
         using var response = await client.GetAsync($"?apikey={apiKey}&type=movie&{query}", cancellationToken);
 
