@@ -225,6 +225,45 @@ Two settings choose where logs and traces are sent. Each is used only when set, 
 
 The first search of a city costs money (one LLM call) and OMDb quota. Its result is saved permanently. To search a city again from scratch, delete its `FilmingLocations` and set its `GeneratedAt` to null.
 
+## Telemetry
+
+Each request's trace contains its calls to the geocoder, the LLM, OMDb, Wikidata and the database. The LLM call records the provider, the model and the input and output token counts.
+
+Telemetry never contains client IP addresses, API keys, or the prompt and response of the LLM. Integration tests check this (`TelemetryPrivacyTests`, `TelemetryTracingTests`).
+
+### Search event
+
+Every request to `POST /cities/{geoNamesId}/search` logs one search event when it ends, at Information level. Its placeholders are fields you can filter and query, in the dashboard's Structured logs and in Application Insights. Two events captured by a test, a first search and a repeat:
+
+```text
+City search for 900000001 ended saved in 1322 ms. OpenAI gpt-6-luna suggested 3 Movies, 2 saved
+City search for 900000001 ended cached in 83 ms
+```
+
+| Field | Meaning |
+|---|---|
+| `GeoNamesId` | The City searched |
+| `Outcome` | How the search ended (below) |
+| `DurationMs` | Time from the request reaching the search to its result |
+| `LlmProvider`, `LlmModel` | The LLM asked, from `Llm:Provider` and `Llm:Model` |
+| `MoviesSuggested` | Movies the LLM suggested |
+| `MoviesSaved` | Movies saved; 0 when nothing was saved |
+
+The last four fields are there only when the search asked the LLM, even if the LLM then failed.
+
+| Outcome | Meaning |
+|---|---|
+| `saved` | First search; the result was saved |
+| `cached` | A saved result was returned, including one saved by a simultaneous search of the same City |
+| `partial` | Some lookups failed; the result was returned but not saved |
+| `empty` | First search; no Movie was confirmed, and the empty result was saved |
+| `city-not-found` | 404: no City has this GeoNames ID |
+| `rate-limited` | 429: the client used up its searches of new Cities |
+| `unavailable` | 503: the geocoder or the LLM failed |
+| `error` | An unexpected error ended the search, such as the database being unavailable |
+
+A search that waits for a simultaneous search of the same City records its own event, with the outcome it returned and without LLM fields.
+
 ## Tests
 
 ```powershell

@@ -13,6 +13,7 @@ The owner is a junior .NET developer building this to learn. Explain non-obvious
 - Secrets via ASP.NET Core user secrets
 - Postgres with EF Core (Npgsql provider 10.0.x; 11.x needs .NET 11); local setup in `README.md`
 - Open-Meteo geocoding to identify Cities; built-in `AddValidation()` and ProblemDetails
+- `Microsoft.OpenTelemetry` for logs, traces and metrics, sent over OTLP (Aspire dashboard locally) and/or to Azure Monitor, each only when configured
 - Tests: xUnit, FluentAssertions, NSubstitute; Testcontainers for integration tests (needs Docker)
 
 Planned, not yet in code (see `openspec/changes/`):
@@ -31,6 +32,7 @@ Vertical slice architecture: code is grouped by feature under `src/Features/`, s
 - `SearchCities`, `GetFeaturedCities`, `SearchCityMovies`: endpoints, each with a handler
 - `GeocodeOpenMeteo`: geocoder client (`ICityGeocoder`)
 - Database model, seed data and migrations: `src/Common/Database/`
+- Telemetry destinations: `src/Common/Telemetry/`; the search event: `SearchCityMovies/SearchEvent.cs`
 - `SearchMoviesLlm`: LLM client (`IMovieInfoLlmClient`)
 - `SearchMoviesOmdb`: OMDb client (`IMovieInfoClient`)
 - `LookupSiteIdsWikidata`: Wikidata client (`IMovieSiteIdClient`); returns no IDs on failure instead of throwing
@@ -41,7 +43,8 @@ Vertical slice architecture: code is grouped by feature under `src/Features/`, s
 
 - City movie search in place: GeoNames ID -> saved result, or LLM suggests movies with blurbs -> OMDb verifies and fills in metadata and ratings -> Wikidata finds site IDs for new Movies -> saved permanently and returned with five links each. Partial results are not saved.
 - City lookup in place: suggestions from Open-Meteo, featured Cities from Postgres.
-- Not started: observability, deployment, frontend.
+- Observability in progress (`add-observability`): requests, outbound HTTP, database (Npgsql) and LLM calls are traced, LLM calls with token counts. Every City search logs one search event (fields in `README.md`). IP addresses, API keys and LLM prompts and responses are kept out, with integration tests. Log levels for failures are not yet set as the spec requires.
+- Not started: deployment, frontend.
 
 ## Commands
 
