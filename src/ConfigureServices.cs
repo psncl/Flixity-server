@@ -5,6 +5,8 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenTelemetry;
 using OpenAI;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 using server.Common.Database;
 using server.Common.Telemetry;
 using server.Features.Cities;
@@ -14,6 +16,9 @@ namespace server;
 
 public static class ConfigureServices
 {
+    /// <summary>The name of Npgsql's trace source and of its meter.</summary>
+    private const string NpgsqlTelemetry = "Npgsql";
+
     extension(WebApplicationBuilder builder)
     {
         public void AddServices()
@@ -37,11 +42,17 @@ public static class ConfigureServices
             builder.Services.AddSingleton<UncachedSearchLimiter>();
         }
 
-        /// <summary>Traces incoming requests and outbound HTTP calls, and exports them with the logs.</summary>
+        /// <summary>
+        /// Traces incoming requests, outbound HTTP calls and database calls, and exports them with the logs.
+        /// </summary>
         private void AddTelemetry()
         {
             var exporters = TelemetryExporters.Select(builder.Configuration);
             builder.UseMicrosoftOpenTelemetry(options => options.Exporters = exporters);
+
+            // Npgsql reports database calls, including EF Core's, only to listeners that ask for its source.
+            builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddSource(NpgsqlTelemetry));
+            builder.Services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(NpgsqlTelemetry));
         }
 
         private void AddGeocoder()

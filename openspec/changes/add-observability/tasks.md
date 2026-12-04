@@ -14,7 +14,7 @@
 
 ## 3. Database and LLM tracing
 
-- [ ] 3.1 Add Npgsql's trace source and meter. Verify an integration test that a saved search's trace has database spans under the request
+- [x] 3.1 Add Npgsql's trace source and meter. Verify an integration test that a saved search's trace has database spans under the request
 - [ ] 3.2 Register the provider's `IChatClient` separately and wrap it in the `IChatClient` OpenTelemetry middleware, with sensitive data off. Verify an integration test with a fake inner chat client that the LLM span has the provider, the model and the token counts, and that no log or trace contains the prompt or the canned response text, then check that the OpenAI client still works with the documented setup
 
 ## 4. Search event
