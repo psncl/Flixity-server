@@ -218,7 +218,7 @@ You need the .NET SDK (10 or later), the .NET 10 and ASP.NET Core 10 runtimes, a
 
 Two settings choose where logs and traces are sent. Each is used only when set, so without either the API runs normally and sends telemetry nowhere:
 
-- `OTEL_EXPORTER_OTLP_ENDPOINT`: an OpenTelemetry (OTLP) receiver, such as the Aspire dashboard in step 6 of Local setup. If nothing is listening there, the API still answers normally.
+- `OTEL_EXPORTER_OTLP_ENDPOINT`: an OpenTelemetry (OTLP) receiver, such as the Aspire dashboard in step 6 of Local setup. If nothing is listening there, the API still answers normally. Only this shared setting turns OTLP on: a per-signal setting such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` on its own sends nothing.
 - `APPLICATIONINSIGHTS_CONNECTION_STRING`: Azure Monitor (Application Insights), for production.
 
 `OTEL_SERVICE_NAME` in `src/appsettings.json` names the API in telemetry (`flixity-server`).
@@ -249,7 +249,7 @@ City search for 900000001 ended cached in 83 ms
 | `MoviesSuggested` | Movies the LLM suggested |
 | `MoviesSaved` | Movies saved; 0 when nothing was saved |
 
-The last four fields are there only when the search asked the LLM, even if the LLM then failed.
+`LlmProvider` and `LlmModel` are there only when the search asked the LLM, even if the LLM then failed. `MoviesSuggested` and `MoviesSaved` are there only when the LLM answered; when it didn't, the event ends `OpenAI gpt-6-luna did not answer`.
 
 | Outcome | Meaning |
 |---|---|
@@ -261,6 +261,7 @@ The last four fields are there only when the search asked the LLM, even if the L
 | `rate-limited` | 429: the client used up its searches of new Cities |
 | `unavailable` | 503: the geocoder or the LLM failed |
 | `error` | An unexpected error ended the search, such as the database being unavailable |
+| `cancelled` | The client left before the search ended, for example by closing the page |
 
 A search that waits for a simultaneous search of the same City records its own event, with the outcome it returned and without LLM fields.
 

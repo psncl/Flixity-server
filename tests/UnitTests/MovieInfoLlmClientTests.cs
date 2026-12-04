@@ -188,6 +188,18 @@ public class MovieInfoLlmClientTests
     }
 
     [Fact]
+    public async Task LastUnusableData_IsLeftToTheCaller()
+    {
+        var logger = new FakeLogger<MovieInfoLlmClient>();
+
+        var act = () => Client(new FakeChatClient("{}", "{}"), logger: logger).GetMoviesFilmedInAsync(Paris);
+
+        await act.Should().ThrowAsync<LlmUnavailableException>();
+        logger.Collector.GetSnapshot().Should().ContainSingle()
+            .Which.Message.Should().Be("LLM returned unusable data on attempt 1 for City 4717560");
+    }
+
+    [Fact]
     public async Task CancelledByCaller_IsNotRetried()
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(30));

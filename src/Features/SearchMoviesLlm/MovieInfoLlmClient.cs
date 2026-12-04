@@ -40,17 +40,18 @@ public class MovieInfoLlmClient(
             // Providers throw different exception types, so catch all of them unless the caller cancelled.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
+                // When the last attempt fails, the caller logs the failed search as an Error, with this exception
+                // inside, so it isn't logged here as well.
+                if (attempt == Attempts) throw new LlmUnavailableException("The LLM failed.", ex);
+
                 // Unusable data may mean the prompt or the schema needs fixing, so it's an Error even if retried.
-                // Other failures, like timeouts, are expected now and then: a Warning when retried. When the last
-                // attempt fails, the caller logs the failed search as an Error, so it isn't logged here as well.
+                // Other failures, like timeouts, are expected now and then: a Warning when retried.
                 if (ex is UnusableResponseException)
                     logger.LogError(ex, "LLM returned unusable data on attempt {Attempt} for City {GeoNamesId}",
                         attempt, city.GeoNamesId);
-                else if (attempt < Attempts)
+                else
                     logger.LogWarning(ex, "LLM attempt {Attempt} failed for City {GeoNamesId}, trying again",
                         attempt, city.GeoNamesId);
-
-                if (attempt == Attempts) throw new LlmUnavailableException("The LLM failed.", ex);
             }
         }
     }

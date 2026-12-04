@@ -24,9 +24,15 @@ public class SearchCityMoviesHandler
             return await SearchAsync(geoNamesId, search, context, store, locks, limiter, geocoder, llmClient, finder,
                 siteIdClient, logger, cancellationToken);
         }
+        // The client left, for example by closing the page. Not a failure, so it isn't counted as "error".
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            search.Outcome = SearchEvent.Cancelled;
+            throw;
+        }
         finally
         {
-            // Also when an exception ends the search: then the outcome is still "error".
+            // Also when another exception ends the search: then the outcome is still "error".
             search.Log(logger, llmOptions.Value, Stopwatch.GetElapsedTime(start));
         }
     }
@@ -78,7 +84,10 @@ public class SearchCityMoviesHandler
         }
 
         // Read it back, so that first and repeat searches return exactly the same.
-        return TypedResults.Ok((await store.GetAsync(geoNamesId, cancellationToken))!);
+        var saved = (await store.GetAsync(geoNamesId, cancellationToken))!;
+        // Set only now: if the read-back fails, the client gets a 500 and the outcome stays "error".
+        search.Outcome = search.MoviesSaved == 0 ? SearchEvent.Empty : SearchEvent.Saved;
+        return TypedResults.Ok(saved);
     }
 
     /// <returns>Null if the result was saved.</returns>
@@ -111,7 +120,6 @@ public class SearchCityMoviesHandler
 
             await store.SaveAsync(city, found.Movies, siteIds, cancellationToken);
             search.MoviesSaved = found.Movies.Count;
-            search.Outcome = found.Movies.Count == 0 ? SearchEvent.Empty : SearchEvent.Saved;
             return null;
         }
         catch (Exception ex) when (ex is GeocoderUnavailableException or LlmUnavailableException)

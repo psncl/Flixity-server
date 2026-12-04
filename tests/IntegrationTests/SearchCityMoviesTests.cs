@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
@@ -672,13 +673,35 @@ public class SearchCityMoviesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LlmUnavailable_EventIsUnavailable_WithLlm()
+    public async Task LlmUnavailable_EventIsUnavailable_WithLlmButNoCounts()
     {
         _llm.GetMoviesFilmedInAsync(default!).ThrowsAsyncForAnyArgs(new LlmUnavailableException("down"));
 
         (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
 
-        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Unavailable, suggested: 0, saved: 0);
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Unavailable, llmAsked: true);
+    }
+
+    [Fact]
+    public async Task ClientLeaves_EventIsCancelled_NotError()
+    {
+        _llm.GetMoviesFilmedInAsync(default!).ReturnsForAnyArgs(async call =>
+        {
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            return (IReadOnlyList<MovieSuggestion>)[];
+        });
+        using var leave = new CancellationTokenSource();
+        var search = _api.CreateClient().PostAsync($"/cities/{CityId}/search", null, leave.Token);
+        await Task.Delay(300);
+
+        await leave.CancelAsync();
+
+        var act = () => search;
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        // The server ends the search after the client has gone, so wait for its event.
+        var waited = Stopwatch.StartNew();
+        while (SearchEvents().Count == 0 && waited.Elapsed < TimeSpan.FromSeconds(10)) await Task.Delay(50);
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Cancelled, llmAsked: true);
     }
 
     [Fact]
@@ -798,14 +821,17 @@ public class SearchCityMoviesTests : IAsyncLifetime
             .ToList();
     }
 
-    /// <summary>Without suggested and saved counts, the event must have no LLM fields at all.</summary>
+    /// <summary>
+    /// Without suggested and saved counts, the event must have no counts at all, and no LLM fields either unless
+    /// the LLM was asked.
+    /// </summary>
     private static void ShouldBeEvent(Dictionary<string, string?> fields, string outcome, int? suggested = null,
-        int? saved = null)
+        int? saved = null, bool llmAsked = false)
     {
         fields["GeoNamesId"].Should().Be(CityId.ToString());
         fields["Outcome"].Should().Be(outcome);
         long.Parse(fields["DurationMs"]!).Should().BeGreaterThanOrEqualTo(0);
-        if (suggested is null)
+        if (suggested is null && !llmAsked)
         {
             fields.Keys.Should().NotContain(["LlmProvider", "LlmModel", "MoviesSuggested", "MoviesSaved"]);
             return;
@@ -813,6 +839,12 @@ public class SearchCityMoviesTests : IAsyncLifetime
 
         fields["LlmProvider"].Should().Be("OpenAI");
         fields["LlmModel"].Should().Be("gpt-6-luna");
+        if (suggested is null)
+        {
+            fields.Keys.Should().NotContain(["MoviesSuggested", "MoviesSaved"]);
+            return;
+        }
+
         fields["MoviesSuggested"].Should().Be(suggested.ToString());
         fields["MoviesSaved"].Should().Be(saved.ToString());
     }
