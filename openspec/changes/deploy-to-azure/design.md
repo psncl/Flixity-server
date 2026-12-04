@@ -24,6 +24,7 @@ Based on October 2026 research: `research/postgres-hosting.md` on branch `origin
 - **Secrets:** App Service settings, optionally Key Vault references. Keep Azure-only authentication optional for portability.
 - **Migrations:** run a reviewed script or bundle before deploying the app, with schema permissions separate from the runtime user.
 - **Spending:** set an OpenAI spending limit before going live.
+- **Telemetry (from `add-observability`):** create Application Insights and give the app its connection string. Set a daily cap of about 0.15 GB with an over-quota alert, and alert on 3 or more 503 responses in 15 minutes.
 - **After the free period:** Neon free is the fallback; move with `pg_dump` and `pg_restore`.
 
 ## Risks / Trade-offs
