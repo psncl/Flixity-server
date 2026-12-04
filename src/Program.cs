@@ -1,6 +1,7 @@
 global using server.Common.Api;
 using Scalar.AspNetCore;
 using server;
+using server.Features.Movies;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,7 +20,23 @@ builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadReq
 
 builder.AddServices();
 
+// Commands run with the app's configuration and services, but without the web server.
+var runBackfill = args.Contains(SiteIdBackfillCommand.Name);
+if (runBackfill)
+{
+    // Keep the command's output readable: no line for every SQL statement and HTTP request.
+    // Warnings still show, such as the Wikidata client's when it fails.
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+    builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
+}
+
 var app = builder.Build();
+
+if (runBackfill)
+{
+    // Disposing the app flushes the console log before the process exits.
+    await using (app) return await SiteIdBackfillCommand.RunAsync(app.Services, Console.Out);
+}
 
 // Unhandled exceptions. Development keeps the detailed developer exception page.
 if (!app.Environment.IsDevelopment()) app.UseExceptionHandler();
@@ -37,3 +54,4 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.Run();
+return 0;

@@ -225,6 +225,18 @@ Two settings choose where logs and traces are sent. Each is used only when set, 
 
 The first search of a city costs money (one LLM call) and OMDb quota. Its result is saved permanently. To search a city again from scratch, delete its `FilmingLocations` and set its `GeneratedAt` to null.
 
+## Filling in missing site IDs
+
+A movie keeps search links for any site whose ID wasn't found when it was first saved, for example because Wikidata was down or didn't have the ID yet. To look them up again:
+
+```powershell
+dotnet run --project src/server.csproj -- backfill-site-ids
+```
+
+This runs a command instead of the web server. It checks every stored movie missing at least one site ID, 50 per Wikidata request, and saves only the IDs that were missing: stored IDs and ratings are never changed. Saved results show the new links straight away.
+
+It uses the same connection string as the app, so it changes whichever database the configuration points to (the local one, from user secrets). If Wikidata fails, it stops with exit code 1 and keeps the batches already saved. Running it again is always safe.
+
 ## Telemetry
 
 Each request's trace contains its calls to the geocoder, the LLM, OMDb, Wikidata and the database. The LLM call records the provider, the model and the input and output token counts.

@@ -210,8 +210,8 @@ public class SearchCityMoviesTests : IAsyncLifetime
     [Fact]
     public async Task SiteIdsUnavailable_ResultIsCompleteAndSaved_WithoutSiteIds()
     {
-        // The client returns no IDs when Wikidata fails, rather than throwing.
-        WikidataKnows();
+        // The client returns null when Wikidata fails, rather than throwing.
+        WikidataFails();
 
         var result = await SearchOkAsync();
 
@@ -865,9 +865,13 @@ public class SearchCityMoviesTests : IAsyncLifetime
         {
             // Null when NSubstitute runs the previous setup while this one replaces it.
             var asked = call.Arg<IReadOnlyCollection<string>?>() ?? [];
-            return (IReadOnlyDictionary<string, MovieSiteIds>)known.Where(k => asked.Contains(k.ImdbId))
+            return (IReadOnlyDictionary<string, MovieSiteIds>?)known.Where(k => asked.Contains(k.ImdbId))
                 .ToDictionary(k => k.ImdbId, k => k.Ids);
         });
+
+    /// <summary>Wikidata fails after its retry, which the client reports as null.</summary>
+    private void WikidataFails() =>
+        _siteIds.FindSiteIdsAsync(default!, default).ReturnsForAnyArgs((IReadOnlyDictionary<string, MovieSiteIds>?)null);
 
     private void MakeEverythingUnavailable()
     {

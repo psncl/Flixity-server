@@ -8,7 +8,8 @@ namespace server.Features.Movies;
 
 /// <summary>
 /// Finds Movies' site IDs on Wikidata by IMDb ID. Wikidata needs no key, and its data is CC0.
-/// A failure only costs links, so it returns an empty result instead of failing the search.
+/// It returns null on failure instead of throwing: a search treats that as no IDs, and only the backfill
+/// command reports it.
 /// </summary>
 public partial class MovieSiteIdWikidataClient(
     HttpClient client,
@@ -30,7 +31,7 @@ public partial class MovieSiteIdWikidataClient(
         public TimeSpan? RetryAfter { get; } = retryAfter;
     }
 
-    public async Task<IReadOnlyDictionary<string, MovieSiteIds>> FindSiteIdsAsync(
+    public async Task<IReadOnlyDictionary<string, MovieSiteIds>?> FindSiteIdsAsync(
         IReadOnlyCollection<string> imdbIds, CancellationToken cancellationToken = default)
     {
         var validIds = imdbIds.Where(id => ImdbIdFormat().IsMatch(id)).Distinct().ToList();
@@ -49,7 +50,7 @@ public partial class MovieSiteIdWikidataClient(
                 if (retryDelay is null)
                 {
                     logger.LogWarning(ex, "Wikidata site ID lookup failed after {Attempts} attempt(s)", attempt);
-                    return None;
+                    return null;
                 }
 
                 await Task.Delay(retryDelay.Value, cancellationToken);

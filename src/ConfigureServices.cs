@@ -39,6 +39,7 @@ public static class ConfigureServices
             builder.AddWikidataClient();
             builder.AddLlmClient();
             builder.AddCityMovieSearch();
+            builder.Services.AddScoped<SiteIdBackfill>();
         }
 
         private void AddCityMovieSearch()

@@ -23,7 +23,7 @@ Planned, not yet in code (see `openspec/changes/`):
 
 ## Planning
 
-Plans live in `openspec/`: current behaviour in `specs/`, planned changes in `changes/`, finished ones in `changes/archive/`. `add-city-lookup`, `add-city-movie-search`, `add-movie-links-and-ratings`, `tighten-omdb-matching` and `add-observability` are done. Build `deploy-to-azure` next. It has a proposal and design only, so write its specs and tasks (as applicable) before building.
+Plans live in `openspec/`: current behaviour in `specs/`, planned changes in `changes/`, finished ones in `changes/archive/`. `add-city-lookup`, `add-city-movie-search`, `add-movie-links-and-ratings`, `tighten-omdb-matching`, `backfill-site-ids` and `add-observability` are done. Build `deploy-to-azure` next. It has a proposal and design only, so write its specs and tasks (as applicable) before building.
 
 ## Structure
 
@@ -35,7 +35,8 @@ Vertical slice architecture: code is grouped by feature under `src/Features/`, s
 - Telemetry destinations: `src/Common/Telemetry/`; the search event: `SearchCityMovies/SearchEvent.cs`
 - `SearchMoviesLlm`: LLM client (`IMovieInfoLlmClient`)
 - `SearchMoviesOmdb`: OMDb client (`IMovieInfoClient`)
-- `LookupSiteIdsWikidata`: Wikidata client (`IMovieSiteIdClient`); returns no IDs on failure instead of throwing
+- `LookupSiteIdsWikidata`: Wikidata client (`IMovieSiteIdClient`); returns null on failure instead of throwing, which searches treat as no IDs
+- `BackfillSiteIds`: the `backfill-site-ids` command (`SiteIdBackfill`, run from `src/Program.cs` instead of the web server), which fills in Movies' missing site IDs
 - Endpoints are registered in `src/Endpoints.cs`; services in `src/ConfigureServices.cs`
 - Tests: `tests/UnitTests`, `tests/IntegrationTests`
 
@@ -50,6 +51,7 @@ Vertical slice architecture: code is grouped by feature under `src/Features/`, s
 
 - Build: `dotnet build src/server.sln`
 - Test: `dotnet test tests/UnitTests`, `dotnet test tests/IntegrationTests`
+- Fill in missing site IDs: `dotnet run --project src/server.csproj -- backfill-site-ids`
 - New migration: `dotnet ef migrations add <Name> --project src/server.csproj --output-dir Common/Database/Migrations`
 
 ## Hooks

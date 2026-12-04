@@ -43,9 +43,9 @@ public class MovieSiteIdWikidataClientTests
     }
 
     [Fact]
-    public async Task NoMatches_IsEmpty()
+    public async Task NoMatches_IsEmpty_NotNull()
     {
-        (await Find(Bindings(), "tt1")).Should().BeEmpty();
+        (await Find(Bindings(), "tt1")).Should().NotBeNull().And.BeEmpty();
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public class MovieSiteIdWikidataClientTests
     {
         var handler = Handler(Bindings());
 
-        (await Client(handler).FindSiteIdsAsync(["nm1"])).Should().BeEmpty();
-        (await Client(handler).FindSiteIdsAsync([])).Should().BeEmpty();
+        (await Client(handler).FindSiteIdsAsync(["nm1"])).Should().NotBeNull().And.BeEmpty();
+        (await Client(handler).FindSiteIdsAsync([])).Should().NotBeNull().And.BeEmpty();
 
         handler.Requests.Should().BeEmpty();
     }
@@ -130,8 +130,15 @@ public class MovieSiteIdWikidataClientTests
 
     private static FakeHttpHandler Handler(string body) => new(_ => FakeHttpHandler.Json(body));
 
-    private static Task<IReadOnlyDictionary<string, MovieSiteIds>> Find(string body, params string[] imdbIds) =>
-        Client(Handler(body)).FindSiteIdsAsync(imdbIds);
+    private static async Task<IReadOnlyDictionary<string, MovieSiteIds>> Find(string body, params string[] imdbIds) =>
+        Answered(await Client(Handler(body)).FindSiteIdsAsync(imdbIds));
+
+    /// <summary>Checks that Wikidata answered, since null means it failed.</summary>
+    private static IReadOnlyDictionary<string, MovieSiteIds> Answered(IReadOnlyDictionary<string, MovieSiteIds>? ids)
+    {
+        ids.Should().NotBeNull("Wikidata answered");
+        return ids!;
+    }
 
     private static MovieSiteIdWikidataClient Client(HttpMessageHandler handler, TimeSpan? attemptTimeout = null,
         ILogger<MovieSiteIdWikidataClient>? logger = null) =>
@@ -159,7 +166,7 @@ public class MovieSiteIdWikidataClientTests
 
         var ids = await Client(handler).FindSiteIdsAsync(["tt1"]);
 
-        ids.Keys.Should().Equal("tt1");
+        Answered(ids).Keys.Should().Equal("tt1");
         handler.Attempts.Should().Be(2);
     }
 
@@ -168,16 +175,16 @@ public class MovieSiteIdWikidataClientTests
     {
         var handler = new ScriptedHandler(_ => throw new HttpRequestException("No connection"), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Keys.Should().Equal("tt1");
+        Answered(await Client(handler).FindSiteIdsAsync(["tt1"])).Keys.Should().Equal("tt1");
     }
 
     [Fact]
-    public async Task TwoFailures_ReturnEmpty_WithoutAThirdAttempt()
+    public async Task TwoFailures_ReturnNull_WithoutAThirdAttempt()
     {
         var handler = new ScriptedHandler(_ => Status(HttpStatusCode.ServiceUnavailable),
             _ => Status(HttpStatusCode.ServiceUnavailable), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeEmpty();
+        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeNull();
         handler.Attempts.Should().Be(2);
     }
 
@@ -200,17 +207,17 @@ public class MovieSiteIdWikidataClientTests
 
         var ids = await Client(handler, attemptTimeout: TimeSpan.FromMilliseconds(50)).FindSiteIdsAsync(["tt1"]);
 
-        ids.Keys.Should().Equal("tt1");
+        Answered(ids).Keys.Should().Equal("tt1");
         handler.Attempts.Should().Be(2);
     }
 
     [Fact]
-    public async Task TwoTimeouts_ReturnEmpty()
+    public async Task TwoTimeouts_ReturnNull()
     {
         var handler = new ScriptedHandler(Hang, Hang);
 
         (await Client(handler, attemptTimeout: TimeSpan.FromMilliseconds(50)).FindSiteIdsAsync(["tt1"]))
-            .Should().BeEmpty();
+            .Should().BeNull();
         handler.Attempts.Should().Be(2);
     }
 
@@ -223,7 +230,7 @@ public class MovieSiteIdWikidataClientTests
 
         var ids = await Client(handler, attemptTimeout: TimeSpan.FromMilliseconds(50)).FindSiteIdsAsync(["tt1"]);
 
-        ids.Keys.Should().Equal("tt1");
+        Answered(ids).Keys.Should().Equal("tt1");
     }
 
     [Fact]
@@ -231,7 +238,7 @@ public class MovieSiteIdWikidataClientTests
     {
         var handler = new ScriptedHandler(_ => RateLimited(TimeSpan.Zero), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Keys.Should().Equal("tt1");
+        Answered(await Client(handler).FindSiteIdsAsync(["tt1"])).Keys.Should().Equal("tt1");
         handler.Attempts.Should().Be(2);
     }
 
@@ -240,7 +247,7 @@ public class MovieSiteIdWikidataClientTests
     {
         var handler = new ScriptedHandler(_ => RateLimited(DateTimeOffset.UtcNow.AddMinutes(-1)), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Keys.Should().Equal("tt1");
+        Answered(await Client(handler).FindSiteIdsAsync(["tt1"])).Keys.Should().Equal("tt1");
     }
 
     [Theory]
@@ -250,7 +257,7 @@ public class MovieSiteIdWikidataClientTests
     {
         var handler = new ScriptedHandler(_ => RateLimited(TimeSpan.FromSeconds(seconds)), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeEmpty();
+        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeNull();
         handler.Attempts.Should().Be(1);
     }
 
@@ -259,7 +266,7 @@ public class MovieSiteIdWikidataClientTests
     {
         var handler = new ScriptedHandler(_ => Status(HttpStatusCode.TooManyRequests), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeEmpty();
+        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeNull();
         handler.Attempts.Should().Be(1);
     }
 
@@ -270,16 +277,16 @@ public class MovieSiteIdWikidataClientTests
     {
         var handler = new ScriptedHandler(_ => Status(status), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeEmpty();
+        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeNull();
         handler.Attempts.Should().Be(1);
     }
 
     [Fact]
-    public async Task InvalidJson_ReturnsEmpty_WithoutRetry()
+    public async Task InvalidJson_ReturnsNull_WithoutRetry()
     {
         var handler = new ScriptedHandler(_ => FakeHttpHandler.Json("<html>oops</html>"), _ => Found());
 
-        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeEmpty();
+        (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeNull();
         handler.Attempts.Should().Be(1);
     }
 

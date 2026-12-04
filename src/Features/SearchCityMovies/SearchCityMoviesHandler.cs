@@ -10,6 +10,9 @@ namespace server.Features.Movies;
 
 public class SearchCityMoviesHandler
 {
+    private static readonly IReadOnlyDictionary<string, MovieSiteIds> NoSiteIds =
+        new Dictionary<string, MovieSiteIds>();
+
     public static async Task<Results<Ok<SearchCityMoviesResponse>, ProblemHttpResult>> Handle(
         [FromRoute, Range(1, int.MaxValue)] int geoNamesId,
         HttpContext context, CityMovieStore store, CitySearchLocks locks, UncachedSearchLimiter limiter,
@@ -106,12 +109,12 @@ public class SearchCityMoviesHandler
             search.MoviesSuggested = suggestions.Count;
             var found = await finder.FindAsync(suggestions, cancellationToken);
 
-            // Only new Movies: stored ones keep the site IDs saved with them. Returns no IDs if Wikidata fails,
-            // which only means search links, so the result is still complete.
+            // Only new Movies: stored ones keep the site IDs saved with them. Null means Wikidata failed, which
+            // only means search links, so the result is still complete and is treated as no IDs.
             var imdbIds = found.Movies.Select(f => f.Movie.ImdbId).ToList();
             var stored = await store.GetMoviesAsync(imdbIds, cancellationToken);
             var siteIds = await siteIdClient.FindSiteIdsAsync(
-                imdbIds.Where(id => !stored.ContainsKey(id)).ToList(), cancellationToken);
+                imdbIds.Where(id => !stored.ContainsKey(id)).ToList(), cancellationToken) ?? NoSiteIds;
 
             // Saved results are permanent, so an incomplete one must not be saved.
             if (found.Partial)
