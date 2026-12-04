@@ -7,7 +7,7 @@ Makes failed searches and poor Movie suggestions visible to the owner, without r
 ## ADDED Requirements
 
 ### Requirement: Record every City search
-The system SHALL record one search event for every request to search a City's Movies, with the City's GeoNames ID, the outcome and the duration. The outcome is one of `saved`, `cached`, `partial`, `empty`, `city-not-found`, `rate-limited`, `unavailable` or `error`. When the search asked the LLM for Movies, the event SHALL also have the LLM provider, the model, the number of Movies suggested and the number saved.
+The system SHALL record one search event for every request to search a City's Movies, with the City's GeoNames ID, the outcome and the duration. The outcome is one of `saved`, `cached`, `partial`, `empty`, `city-not-found`, `rate-limited`, `unavailable`, `error` or `cancelled`. When the search asked the LLM for Movies, the event SHALL also have the LLM provider and the model, and, if the LLM answered, the number of Movies suggested and the number saved.
 
 #### Scenario: First search saved
 - **WHEN** a first search of a City suggests 12 Movies and saves 8
@@ -29,9 +29,17 @@ The system SHALL record one search event for every request to search a City's Mo
 - **WHEN** a search returns 404, 429 or 503
 - **THEN** its event has outcome `city-not-found`, `rate-limited` or `unavailable`
 
+#### Scenario: LLM did not answer
+- **WHEN** a search fails because the LLM is unavailable
+- **THEN** its event has outcome `unavailable`, the provider and model, and no counts
+
 #### Scenario: Unexpected failure
-- **WHEN** a search fails because of an unexpected error, such as the database being unavailable
+- **WHEN** a search fails because of an unexpected error, such as the database being unavailable, including after its result was saved
 - **THEN** its event has outcome `error`
+
+#### Scenario: Client leaves
+- **WHEN** the client cancels the request before the search ends, for example by closing the page
+- **THEN** its event has outcome `cancelled`, not `error`
 
 #### Scenario: Waiting for a simultaneous search
 - **WHEN** a search waits for a simultaneous search of the same City and receives its outcome
@@ -67,6 +75,10 @@ The system SHALL record failures and notable outcomes at these severities:
 #### Scenario: LLM unavailable
 - **WHEN** both LLM attempts time out
 - **THEN** a Warning is recorded for the first attempt and an Error for the failed search
+
+#### Scenario: Unusable LLM data twice
+- **WHEN** the LLM returns data that cannot be used on both attempts
+- **THEN** an Error is recorded for the first attempt and one Error for the failed search, not one for the second attempt as well
 
 #### Scenario: Geocoder unavailable
 - **WHEN** the geocoder is unavailable during a City lookup or a first search

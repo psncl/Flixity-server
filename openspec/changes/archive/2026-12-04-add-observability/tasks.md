@@ -19,7 +19,7 @@
 
 ## 4. Search event
 
-- [x] 4.1 Record the search event once per City search request, with GeoNames ID, outcome, duration, and provider, model, suggested and saved counts when the LLM was asked, as `ILogger` template fields. Verify integration tests for each outcome in the spec (`saved`, `cached`, `partial`, `empty`, `city-not-found`, `rate-limited`, `unavailable`, `error`) and for two simultaneous searches of one City
+- [x] 4.1 Record the search event once per City search request, with GeoNames ID, outcome, duration, and provider, model, suggested and saved counts when the LLM was asked, as `ILogger` template fields. Verify integration tests for each outcome in the spec (`saved`, `cached`, `partial`, `empty`, `city-not-found`, `rate-limited`, `unavailable`, `error`, `cancelled`) and for two simultaneous searches of one City
 - [x] 4.2 Update `CLAUDE.md` current state and document the search event's fields in `README.md`. Verify the README's example matches an event captured by a test
 
 ## 5. Severities

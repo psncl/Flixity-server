@@ -23,7 +23,7 @@ Planned, not yet in code (see `openspec/changes/`):
 
 ## Planning
 
-Plans live in `openspec/`: current behaviour in `specs/`, planned changes in `changes/`, finished ones in `changes/archive/`. `add-city-lookup`, `add-city-movie-search`, `add-movie-links-and-ratings` and `tighten-omdb-matching` are done. Build the rest in this order: `add-observability`, then `deploy-to-azure`. These have a proposal and design only, so write their specs and tasks (as applicable) before building.
+Plans live in `openspec/`: current behaviour in `specs/`, planned changes in `changes/`, finished ones in `changes/archive/`. `add-city-lookup`, `add-city-movie-search`, `add-movie-links-and-ratings`, `tighten-omdb-matching` and `add-observability` are done. Build `deploy-to-azure` next. It has a proposal and design only, so write its specs and tasks (as applicable) before building.
 
 ## Structure
 
@@ -43,7 +43,7 @@ Vertical slice architecture: code is grouped by feature under `src/Features/`, s
 
 - City movie search in place: GeoNames ID -> saved result, or LLM suggests movies with blurbs -> OMDb verifies and fills in metadata and ratings -> Wikidata finds site IDs for new Movies -> saved permanently and returned with five links each. Partial results are not saved.
 - City lookup in place: suggestions from Open-Meteo, featured Cities from Postgres.
-- Observability in progress (`add-observability`): requests, outbound HTTP, database (Npgsql) and LLM calls are traced, LLM calls with token counts. Every City search logs one search event (fields in `README.md`). IP addresses, API keys and LLM prompts and responses are kept out, with integration tests. Failures are logged at the levels in the spec's severity table. Left: the final check in the dashboard (task 6.1).
+- Observability in place: requests, outbound HTTP, database (Npgsql) and LLM calls are traced, LLM calls with token counts. Every City search logs one search event (fields in `README.md`). IP addresses, API keys and LLM prompts and responses are kept out, with integration tests. Failures are logged at the levels in the spec's severity table.
 - Not started: deployment, frontend.
 
 ## Commands
