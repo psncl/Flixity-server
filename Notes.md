@@ -35,3 +35,41 @@ Ratings (IMDb, Rotten Tomatoes, Metacritic) and site IDs are nullable columns on
 - Ratings are written once and never refreshed, so there is no history to keep.
 
 A separate table would be better if sources were added often, ratings were refreshed with history, or each rating carried several fields (vote count, fetched date). Moving three columns into a table later is a small migration.
+
+# Telemetry glossary
+
+Learned while building `add-observability`. A City search is the example throughout.
+
+- **Telemetry:** data the running app sends about itself, so you can find out later what happened (e.g. why a search returned 503 at 3 a.m.).
+- **Observability:** being able to answer "what happened, and why?" from telemetry, without adding code and redeploying.
+- **Signals:** the three kinds of telemetry.
+  - **Logs:** single messages with a time and a **severity** (Trace < Debug < Information < Warning < Error < Critical), e.g. `Warning: No match found for suggested movie Amelie (2001)`.
+  - **Traces:** the path of one request through everything it touched, with timings.
+  - **Metrics:** numbers combined over time, e.g. 503 responses per 15 minutes.
+- **Structured logging:** `{Title}` in `"No match found for {Title}"` is stored as its own field, not just pasted into the text, so you can query "all Warnings where Year < 1960".
+- **Span:** one timed piece of work in a trace, e.g. one OMDb call (310 ms, status 200). In .NET a span is a `System.Diagnostics.Activity`.
+- **Trace:** the tree of spans for one request, sharing a **trace ID**. Logs written during the request carry the same ID, so a log line leads to its trace:
+
+  ```
+  POST /cities/2648579/search            5.3 s   <- root (server) span
+   ├─ chat gpt-6-luna                    4.1 s   <- LLM call, with token counts
+   ├─ GET omdbapi.com  "Trainspotting"   0.3 s
+   ├─ POST query.wikidata.org            0.8 s
+   └─ INSERT INTO movies ...             0.02 s
+  ```
+
+- **Attributes (tags):** key-value details on a span, e.g. `url.path`, `http.response.status_code`. Some can leak private data (`client.address` is the user's IP; an OMDb URL contains the API key), so those must be removed or redacted.
+- **Sampling:** keeping only some traces to save money, e.g. at most 5 traces per second.
+- **Instrumentation:** the code that produces telemetry.
+  - **Automatic:** libraries that already create spans for common work: incoming ASP.NET Core requests, outbound `HttpClient` calls, Npgsql database calls.
+  - **Manual:** written yourself, e.g. the search event logged once per City search.
+- **Exporter:** sends recorded telemetry to a destination. Recording and exporting are separate, so one codebase can send to different places by changing settings only.
+  - **OTLP** (OpenTelemetry Protocol): the standard format; any compatible tool can receive it.
+  - **Aspire dashboard:** free local web page (in Docker) that receives OTLP. Used in development.
+  - **Azure Monitor / Application Insights:** Microsoft's paid cloud service. Used in production; found through a connection string.
+  - **In-memory exporter:** used in tests; puts spans in a list for assertions.
+- **OpenTelemetry (OTel):** the vendor-neutral standard and libraries for all of the above. Instrumentation is written once; switching vendor means switching exporters.
+- **Distro (distribution):** a ready-made bundle of OpenTelemetry packages with defaults, like a Linux distribution. `Microsoft.OpenTelemetry` adds the common instrumentation and the Azure Monitor and OTLP exporters with one call, `UseMicrosoftOpenTelemetry(...)`.
+- **`TracerProvider`:** the object that connects instrumentation to exporters: decides which spans to record, samples them, and hands them to exporters.
+
+Lesson from task 1.2: `Microsoft.OpenTelemetry` builds no `TracerProvider` when no exporter is configured, so nothing is traced. Logs still work, because logging belongs to ASP.NET Core and not to the distro. Integration tests therefore give it an OTLP endpoint that nothing listens on (`http://localhost:1`), so the real pipeline runs and the in-memory exporter can collect spans.
