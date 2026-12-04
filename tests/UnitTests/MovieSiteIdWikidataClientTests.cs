@@ -3,7 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using server.Common.Api;
 using UnitTests;
@@ -139,7 +140,8 @@ public class MovieSiteIdWikidataClientTests
         return ids!;
     }
 
-    private static MovieSiteIdWikidataClient Client(HttpMessageHandler handler, TimeSpan? attemptTimeout = null) =>
+    private static MovieSiteIdWikidataClient Client(HttpMessageHandler handler, TimeSpan? attemptTimeout = null,
+        ILogger<MovieSiteIdWikidataClient>? logger = null) =>
         new(
             new HttpClient(handler) { BaseAddress = new Uri("https://wikidata.test/") },
             Options.Create(new WikidataOptions
@@ -148,7 +150,7 @@ public class MovieSiteIdWikidataClientTests
                 AttemptTimeout = attemptTimeout ?? TimeSpan.FromSeconds(30),
                 RetryDelay = TimeSpan.Zero,
             }),
-            NullLogger<MovieSiteIdWikidataClient>.Instance);
+            logger ?? new FakeLogger<MovieSiteIdWikidataClient>());
 
     // Retries
 
@@ -184,6 +186,18 @@ public class MovieSiteIdWikidataClientTests
 
         (await Client(handler).FindSiteIdsAsync(["tt1"])).Should().BeNull();
         handler.Attempts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task LookupFailure_IsOneWarning()
+    {
+        var logger = new FakeLogger<MovieSiteIdWikidataClient>();
+        var handler = new ScriptedHandler(_ => Status(HttpStatusCode.ServiceUnavailable),
+            _ => Status(HttpStatusCode.ServiceUnavailable));
+
+        await Client(handler, logger: logger).FindSiteIdsAsync(["tt1"]);
+
+        logger.Collector.GetSnapshot().Select(log => log.Level).Should().Equal(LogLevel.Warning);
     }
 
     [Fact]

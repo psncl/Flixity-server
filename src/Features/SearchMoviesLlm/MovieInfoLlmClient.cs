@@ -13,6 +13,9 @@ public class MovieInfoLlmClient(
     private const int Attempts = 2;
     private const int MaxBlurbLength = 300;
 
+    /// <summary>The LLM answered, but not with data that can be used. Logged as an Error, not a Warning.</summary>
+    private class UnusableResponseException(string message, Exception? inner = null) : Exception(message, inner);
+
     // The JSON schema sent to the LLM is generated from these types.
     private record Response(List<Suggestion?>? Movies);
 
@@ -37,8 +40,18 @@ public class MovieInfoLlmClient(
             // Providers throw different exception types, so catch all of them unless the caller cancelled.
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                logger.LogWarning(ex, "LLM attempt {Attempt} failed for City {GeoNamesId}", attempt, city.GeoNamesId);
+                // When the last attempt fails, the caller logs the failed search as an Error, with this exception
+                // inside, so it isn't logged here as well.
                 if (attempt == Attempts) throw new LlmUnavailableException("The LLM failed.", ex);
+
+                // Unusable data may mean the prompt or the schema needs fixing, so it's an Error even if retried.
+                // Other failures, like timeouts, are expected now and then: a Warning when retried.
+                if (ex is UnusableResponseException)
+                    logger.LogError(ex, "LLM returned unusable data on attempt {Attempt} for City {GeoNamesId}",
+                        attempt, city.GeoNamesId);
+                else
+                    logger.LogWarning(ex, "LLM attempt {Attempt} failed for City {GeoNamesId}, trying again",
+                        attempt, city.GeoNamesId);
             }
         }
     }
@@ -52,7 +65,7 @@ public class MovieInfoLlmClient(
             cancellationToken: timeout.Token);
 
         if (!response.TryGetResult(out var result) || result.Movies is null)
-            throw new InvalidOperationException("The LLM returned unusable data.");
+            throw new UnusableResponseException("The LLM returned unusable data.");
 
         return result.Movies
             .OfType<Suggestion>() // Drops nulls, which JSON lists can contain

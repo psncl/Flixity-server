@@ -10,7 +10,7 @@ Failed searches and poor LLM suggestions need to be visible. Nothing in the prod
 - Record user-facing and upstream failures at defined severities.
 - Trace incoming requests, outbound HTTP calls and database calls.
 - Keep API keys and IP addresses out of telemetry.
-- Alert on repeated 503 responses.
+- Send telemetry to a local dashboard in development and to Azure Monitor when configured. The ingestion cap and the alert on repeated 503 responses are created in `deploy-to-azure`.
 
 ## Capabilities
 

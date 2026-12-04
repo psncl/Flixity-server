@@ -164,10 +164,10 @@ You need the .NET SDK (10 or later), the .NET 10 and ASP.NET Core 10 runtimes, a
    docker compose up -d --wait
    ```
 
-2. Store the connection string in user secrets. This password is for the local container only:
+2. Store the connection string in user secrets. This password is for the local container only. The host is `127.0.0.1` because the container listens on IPv4 only (see `compose.yaml`); with `localhost`, Windows tries IPv6 first and each new connection waits about 2 seconds:
 
    ```powershell
-   dotnet user-secrets set "ConnectionStrings:Database" "Host=localhost;Port=5433;Database=flixity;Username=flixity;Password=flixity-local" --project src/server.csproj
+   dotnet user-secrets set "ConnectionStrings:Database" "Host=127.0.0.1;Port=5433;Database=flixity;Username=flixity;Password=flixity-local" --project src/server.csproj
    ```
 
 3. Store the API keys. City lookup works without them, but searching a new city needs both:
@@ -190,11 +190,38 @@ You need the .NET SDK (10 or later), the .NET 10 and ASP.NET Core 10 runtimes, a
    dotnet run --project src/server.csproj --launch-profile https
    ```
 
+6. Optional: view logs and traces in the Aspire dashboard, a local telemetry viewer. Start it in Docker. It shows the web page on port 18888 and receives telemetry on port 4317:
+
+   ```powershell
+   docker run --rm -d -p 18888:18888 -p 4317:18889 --name aspire-dashboard mcr.microsoft.com/dotnet/aspire-dashboard:latest
+   ```
+
+   Send the API's telemetry to it, then restart the API:
+
+   ```powershell
+   dotnet user-secrets set "OTEL_EXPORTER_OTLP_ENDPOINT" "http://localhost:4317" --project src/server.csproj
+   ```
+
+   The dashboard needs a sign-in token, which changes each time it starts. Find the `login?t=` link in its output, and open it with `0.0.0.0` replaced by `localhost`:
+
+   ```powershell
+   docker logs aspire-dashboard
+   ```
+
+   Make a request, such as `GET /cities/featured` in Scalar, and it appears under Traces and Structured logs. Stop the dashboard with `docker stop aspire-dashboard`; it keeps nothing. To stop sending telemetry, remove the setting with `dotnet user-secrets remove "OTEL_EXPORTER_OTLP_ENDPOINT" --project src/server.csproj`.
+
 ## Settings
 
 `Llm:Provider` and `Llm:Model` in `src/appsettings.json` choose the LLM. `OpenAI` is the only provider so far. To add one, add its package and choose its `IChatClient` in `AddLlmClient` (`src/ConfigureServices.cs`).
 
 `Wikidata:UserAgent` in `src/appsettings.json` is sent with each Wikidata request. Wikidata needs no key, but its [User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:User-Agent_policy) asks for the app's name and a way to contact you, such as a URL or email. Without the setting, a default with no contact is used. Wikidata supplies each movie's Rotten Tomatoes, Metacritic, Letterboxd and MUBI IDs for its links. If it is unavailable, searches still work, with search links instead.
+
+Two settings choose where logs and traces are sent. Each is used only when set, so without either the API runs normally and sends telemetry nowhere:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT`: an OpenTelemetry (OTLP) receiver, such as the Aspire dashboard in step 6 of Local setup. If nothing is listening there, the API still answers normally. Only this shared setting turns OTLP on: a per-signal setting such as `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` on its own sends nothing.
+- `APPLICATIONINSIGHTS_CONNECTION_STRING`: Azure Monitor (Application Insights), for production.
+
+`OTEL_SERVICE_NAME` in `src/appsettings.json` names the API in telemetry (`flixity-server`).
 
 The first search of a city costs money (one LLM call) and OMDb quota. Its result is saved permanently. To search a city again from scratch, delete its `FilmingLocations` and set its `GeneratedAt` to null.
 
@@ -209,6 +236,46 @@ dotnet run --project src/server.csproj -- backfill-site-ids
 This runs a command instead of the web server. It checks every stored movie missing at least one site ID, 50 per Wikidata request, and saves only the IDs that were missing: stored IDs and ratings are never changed. Saved results show the new links straight away.
 
 It uses the same connection string as the app, so it changes whichever database the configuration points to (the local one, from user secrets). If Wikidata fails, it stops with exit code 1 and keeps the batches already saved. Running it again is always safe.
+
+## Telemetry
+
+Each request's trace contains its calls to the geocoder, the LLM, OMDb, Wikidata and the database. The LLM call records the provider, the model and the input and output token counts.
+
+Telemetry never contains client IP addresses, API keys, or the prompt and response of the LLM. Integration tests check this (`TelemetryPrivacyTests`, `TelemetryTracingTests`).
+
+### Search event
+
+Every request to `POST /cities/{geoNamesId}/search` logs one search event when it ends, at Information level. Its placeholders are fields you can filter and query, in the dashboard's Structured logs and in Application Insights. Two events captured by a test, a first search and a repeat:
+
+```text
+City search for 900000001 ended saved in 1322 ms. OpenAI gpt-6-luna suggested 3 Movies, 2 saved
+City search for 900000001 ended cached in 83 ms
+```
+
+| Field | Meaning |
+|---|---|
+| `GeoNamesId` | The City searched |
+| `Outcome` | How the search ended (below) |
+| `DurationMs` | Time from the request reaching the search to its result |
+| `LlmProvider`, `LlmModel` | The LLM asked, from `Llm:Provider` and `Llm:Model` |
+| `MoviesSuggested` | Movies the LLM suggested |
+| `MoviesSaved` | Movies saved; 0 when nothing was saved |
+
+`LlmProvider` and `LlmModel` are there only when the search asked the LLM, even if the LLM then failed. `MoviesSuggested` and `MoviesSaved` are there only when the LLM answered; when it didn't, the event ends `OpenAI gpt-6-luna did not answer`.
+
+| Outcome | Meaning |
+|---|---|
+| `saved` | First search; the result was saved |
+| `cached` | A saved result was returned, including one saved by a simultaneous search of the same City |
+| `partial` | Some lookups failed; the result was returned but not saved |
+| `empty` | First search; no Movie was confirmed, and the empty result was saved |
+| `city-not-found` | 404: no City has this GeoNames ID |
+| `rate-limited` | 429: the client used up its searches of new Cities |
+| `unavailable` | 503: the geocoder or the LLM failed |
+| `error` | An unexpected error ended the search, such as the database being unavailable |
+| `cancelled` | The client left before the search ended, for example by closing the page |
+
+A search that waits for a simultaneous search of the same City records its own event, with the outcome it returned and without LLM fields.
 
 ## Tests
 

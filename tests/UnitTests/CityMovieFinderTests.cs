@@ -1,5 +1,6 @@
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using server.Common.Api;
 
@@ -187,6 +188,35 @@ public class CityMovieFinderTests
         found.Movies.Should().BeEmpty();
     }
 
+    // Log levels
+
+    [Fact]
+    public async Task NoMatch_IsWarning_WithTitleAndYearAsFields()
+    {
+        var logger = new FakeLogger<CityMovieFinder>();
+        var client = new FakeClient((_, _) => Task.FromResult<MovieInfo?>(null));
+
+        await Finder(client, logger: logger).FindAsync([new MovieSuggestion("Amelie", 2001, "Blurb")]);
+
+        var log = logger.Collector.GetSnapshot().Should().ContainSingle().Subject;
+        log.Level.Should().Be(LogLevel.Warning);
+        log.StructuredState.Should().Contain(new KeyValuePair<string, string?>("Title", "Amelie"))
+            .And.Contain(new KeyValuePair<string, string?>("Year", "2001"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LookupFailureOrQuotaRefusal_IsWarning(bool refused)
+    {
+        var logger = new FakeLogger<CityMovieFinder>();
+        var client = new FakeClient((_, _) => throw new MovieInfoUnavailableException("down", refused: refused));
+
+        await Finder(client, logger: logger).FindAsync(Suggestions(1));
+
+        logger.Collector.GetSnapshot().Select(log => log.Level).Should().Equal(LogLevel.Warning);
+    }
+
     [Fact]
     public void DefaultBudget_Is30Seconds()
     {
@@ -201,9 +231,10 @@ public class CityMovieFinderTests
     private static Task<FoundMovies> Find(IMovieInfoClient client, int suggestions, TimeSpan? budget = null) =>
         Finder(client, budget).FindAsync(Suggestions(suggestions));
 
-    private static CityMovieFinder Finder(IMovieInfoClient client, TimeSpan? budget = null) => new(client,
+    private static CityMovieFinder Finder(IMovieInfoClient client, TimeSpan? budget = null,
+        ILogger<CityMovieFinder>? logger = null) => new(client,
         Options.Create(new CityMovieFinderOptions { Budget = budget ?? TimeSpan.FromSeconds(30) }),
-        NullLogger<CityMovieFinder>.Instance);
+        logger ?? new FakeLogger<CityMovieFinder>());
 
     private class FakeClient(Func<string, CancellationToken, Task<MovieInfo?>> find) : IMovieInfoClient
     {
