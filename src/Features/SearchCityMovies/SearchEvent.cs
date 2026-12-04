@@ -44,6 +44,9 @@ public partial class SearchEvent(int geoNamesId)
     };
 
     // Two templates, so that a search that didn't ask the LLM has no LLM fields at all, rather than empty ones.
+    // They share one event name on purpose: both are the search event, so filtering by the name finds every one.
+    // SYSLIB1025 warns about a shared name because it is usually a copy-paste mistake.
+#pragma warning disable SYSLIB1025
 
     [LoggerMessage(EventName = "CitySearch", Level = LogLevel.Information,
         Message = "City search for {GeoNamesId} ended {Outcome} in {DurationMs} ms")]
@@ -54,4 +57,6 @@ public partial class SearchEvent(int geoNamesId)
                   "{LlmProvider} {LlmModel} suggested {MoviesSuggested} Movies, {MoviesSaved} saved")]
     private static partial void LogWithLlm(ILogger logger, int geoNamesId, string outcome, long durationMs,
         string llmProvider, string llmModel, int moviesSuggested, int moviesSaved);
+
+#pragma warning restore SYSLIB1025
 }

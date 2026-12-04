@@ -28,7 +28,7 @@
 
 ## 6. Integration check
 
-- [ ] 6.1 Run all tests. Then, with the Aspire dashboard running and the real services, search one City not yet saved and one saved City. Verify with the owner that the dashboard shows the trace with LLM, OMDb, Wikidata and database spans, the token counts, the search events, and no API key, IP address or prompt text
+- [x] 6.1 Run all tests. Then, with the Aspire dashboard running and the real services, search one City not yet saved and one saved City. Verify with the owner that the dashboard shows the trace with LLM, OMDb, Wikidata and database spans, the token counts, the search events, and no API key, IP address or prompt text
 
 ## Workflow follow-up
 
