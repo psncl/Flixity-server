@@ -24,7 +24,7 @@
 
 ## 5. Severities
 
-- [ ] 5.1 Set the log levels in the spec's severity table: Information for 404, 429 and empty results; Warning for OMDb no match (title and year as fields), OMDb errors and quota, Wikidata failure, and retried LLM attempts; Error for unusable LLM data, the LLM failing a search, and geocoder failure. Verify unit tests with `FakeLogger` for each row, and an integration test that a quota refusal gives a Warning and a `partial` event
+- [x] 5.1 Set the log levels in the spec's severity table: Information for 404, 429 and empty results; Warning for OMDb no match (title and year as fields), OMDb errors and quota, Wikidata failure, and retried LLM attempts; Error for unusable LLM data, the LLM failing a search, and geocoder failure. Verify unit tests with `FakeLogger` for each row, and an integration test that a quota refusal gives a Warning and a `partial` event
 
 ## 6. Integration check
 

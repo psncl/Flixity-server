@@ -43,7 +43,7 @@ Vertical slice architecture: code is grouped by feature under `src/Features/`, s
 
 - City movie search in place: GeoNames ID -> saved result, or LLM suggests movies with blurbs -> OMDb verifies and fills in metadata and ratings -> Wikidata finds site IDs for new Movies -> saved permanently and returned with five links each. Partial results are not saved.
 - City lookup in place: suggestions from Open-Meteo, featured Cities from Postgres.
-- Observability in progress (`add-observability`): requests, outbound HTTP, database (Npgsql) and LLM calls are traced, LLM calls with token counts. Every City search logs one search event (fields in `README.md`). IP addresses, API keys and LLM prompts and responses are kept out, with integration tests. Log levels for failures are not yet set as the spec requires.
+- Observability in progress (`add-observability`): requests, outbound HTTP, database (Npgsql) and LLM calls are traced, LLM calls with token counts. Every City search logs one search event (fields in `README.md`). IP addresses, API keys and LLM prompts and responses are kept out, with integration tests. Failures are logged at the levels in the spec's severity table. Left: the final check in the dashboard (task 6.1).
 - Not started: deployment, frontend.
 
 ## Commands

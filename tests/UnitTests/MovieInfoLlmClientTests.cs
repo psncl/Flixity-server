@@ -1,7 +1,8 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using server.Common.Api;
 
@@ -146,6 +147,46 @@ public class MovieInfoLlmClientTests
         chat.Prompts.Should().HaveCount(2);
     }
 
+    // Log levels
+
+    [Theory]
+    [InlineData("throw")]
+    [InlineData("hang")]
+    public async Task RetriedFailure_IsWarning(string failure)
+    {
+        var logger = new FakeLogger<MovieInfoLlmClient>();
+
+        await Client(new FakeChatClient(failure, Valid), logger: logger).GetMoviesFilmedInAsync(Paris);
+
+        logger.Collector.GetSnapshot().Select(log => log.Level).Should().Equal(LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task UnusableData_IsError_EvenWhenRetried(string failure)
+    {
+        var logger = new FakeLogger<MovieInfoLlmClient>();
+
+        (await Client(new FakeChatClient(failure, Valid), logger: logger).GetMoviesFilmedInAsync(Paris))
+            .Should().Equal(Amelie);
+
+        logger.Collector.GetSnapshot().Select(log => log.Level).Should().Equal(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task LastFailure_IsLeftToTheCaller()
+    {
+        var logger = new FakeLogger<MovieInfoLlmClient>();
+
+        var act = () => Client(new FakeChatClient("hang", "hang"), logger: logger).GetMoviesFilmedInAsync(Paris);
+
+        await act.Should().ThrowAsync<LlmUnavailableException>();
+        logger.Collector.GetSnapshot().Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new { Level = LogLevel.Warning, Message = "LLM attempt 1 failed for City 4717560, trying again" });
+    }
+
     [Fact]
     public async Task CancelledByCaller_IsNotRetried()
     {
@@ -173,10 +214,11 @@ public class MovieInfoLlmClientTests
     private static Task<IReadOnlyList<MovieSuggestion>> Ask(string response) =>
         Client(new FakeChatClient(response)).GetMoviesFilmedInAsync(Paris);
 
-    private static MovieInfoLlmClient Client(IChatClient chat, TimeSpan? timeout = null) => new(
+    private static MovieInfoLlmClient Client(IChatClient chat, TimeSpan? timeout = null,
+        ILogger<MovieInfoLlmClient>? logger = null) => new(
         new Lazy<IChatClient>(chat),
         Options.Create(new LlmOptions { Timeout = timeout ?? TimeSpan.FromMilliseconds(200) }),
-        NullLogger<MovieInfoLlmClient>.Instance);
+        logger ?? new FakeLogger<MovieInfoLlmClient>());
 
     /// <summary>Gives each response in turn. "throw" and "hang" simulate failures.</summary>
     private class FakeChatClient(params string[] responses) : IChatClient

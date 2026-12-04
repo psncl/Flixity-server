@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -689,6 +690,7 @@ public class SearchCityMoviesTests : IAsyncLifetime
         (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
 
         ShouldBeEvent(SearchEvents().Single(), SearchEvent.Error, suggested: 2, saved: 0);
+        Logs(LogLevel.Error).Should().NotBeEmpty();
     }
 
     [Theory]
@@ -719,6 +721,52 @@ public class SearchCityMoviesTests : IAsyncLifetime
         await _llm.ReceivedWithAnyArgs(1).GetMoviesFilmedInAsync(default!);
     }
 
+    // Log levels
+
+    [Theory]
+    [InlineData(SearchEvent.CityNotFound)]
+    [InlineData(SearchEvent.RateLimited)]
+    [InlineData(SearchEvent.Empty)]
+    public async Task ExpectedOutcomes_AreInformationOnly(string outcome)
+    {
+        if (outcome == SearchEvent.CityNotFound) _geocoder.GetByIdAsync(default).ReturnsForAnyArgs((CityInfo?)null);
+        if (outcome == SearchEvent.RateLimited) await UsePermitsAsync(UncachedSearchLimiter.Limit);
+        if (outcome == SearchEvent.Empty) LlmSuggests();
+
+        await SearchAsync();
+
+        SearchEvents().Last()["Outcome"].Should().Be(outcome);
+        Logs(LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("geocoder")]
+    [InlineData("LLM")]
+    public async Task FailureEndingASearch_IsError(string failing)
+    {
+        if (failing == "geocoder")
+            _geocoder.GetByIdAsync(default).ThrowsAsyncForAnyArgs(new GeocoderUnavailableException("down"));
+        else _llm.GetMoviesFilmedInAsync(default!).ThrowsAsyncForAnyArgs(new LlmUnavailableException("down"));
+
+        (await SearchAsync()).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        Logs(LogLevel.Error).Should().ContainSingle()
+            .Which.Category.Should().Be(typeof(SearchCityMoviesHandler).FullName);
+    }
+
+    [Fact]
+    public async Task QuotaRefusal_IsWarning_AndEventIsPartial()
+    {
+        _movies.FindMovieAsync("B", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new MovieInfoUnavailableException("OMDb refused the request.", refused: true));
+
+        (await SearchOkAsync()).Partial.Should().BeTrue();
+
+        Logs(LogLevel.Warning).Should().ContainSingle()
+            .Which.Category.Should().Be(typeof(CityMovieFinder).FullName);
+        ShouldBeEvent(SearchEvents().Single(), SearchEvent.Partial, suggested: 2, saved: 0);
+    }
+
     // Retired endpoints
 
     [Fact]
@@ -732,6 +780,14 @@ public class SearchCityMoviesTests : IAsyncLifetime
     }
 
     // Helpers
+
+    /// <summary>
+    /// The logs so far at this level or above. Leaves out the warning that the API's first request logs because
+    /// tests have no HTTPS port to redirect to: it is about the test server, not the search.
+    /// </summary>
+    private List<FakeLogRecord> Logs(LogLevel minimum) => _telemetry.Logs.GetSnapshot()
+        .Where(log => log.Level >= minimum && log.Category != "Microsoft.AspNetCore.HttpsPolicy.HttpsRedirectionMiddleware")
+        .ToList();
 
     /// <summary>The fields of each search event so far, checking that each is a single Information log.</summary>
     private List<Dictionary<string, string?>> SearchEvents()
