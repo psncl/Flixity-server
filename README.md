@@ -190,11 +190,36 @@ You need the .NET SDK (10 or later), the .NET 10 and ASP.NET Core 10 runtimes, a
    dotnet run --project src/server.csproj --launch-profile https
    ```
 
+6. Optional: view logs and traces in the Aspire dashboard, a local telemetry viewer. Start it in Docker. It shows the web page on port 18888 and receives telemetry on port 4317:
+
+   ```powershell
+   docker run --rm -d -p 18888:18888 -p 4317:18889 --name aspire-dashboard mcr.microsoft.com/dotnet/aspire-dashboard:latest
+   ```
+
+   Send the API's telemetry to it, then restart the API:
+
+   ```powershell
+   dotnet user-secrets set "OTEL_EXPORTER_OTLP_ENDPOINT" "http://localhost:4317" --project src/server.csproj
+   ```
+
+   The dashboard needs a sign-in token, which changes each time it starts. Find the `login?t=` link in its output, and open it with `0.0.0.0` replaced by `localhost`:
+
+   ```powershell
+   docker logs aspire-dashboard
+   ```
+
+   Make a request, such as `GET /cities/featured` in Scalar, and it appears under Traces and Structured logs. Stop the dashboard with `docker stop aspire-dashboard`; it keeps nothing. To stop sending telemetry, remove the setting with `dotnet user-secrets remove "OTEL_EXPORTER_OTLP_ENDPOINT" --project src/server.csproj`.
+
 ## Settings
 
 `Llm:Provider` and `Llm:Model` in `src/appsettings.json` choose the LLM. `OpenAI` is the only provider so far. To add one, add its package and choose its `IChatClient` in `AddLlmClient` (`src/ConfigureServices.cs`).
 
 `Wikidata:UserAgent` in `src/appsettings.json` is sent with each Wikidata request. Wikidata needs no key, but its [User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:User-Agent_policy) asks for the app's name and a way to contact you, such as a URL or email. Without the setting, a default with no contact is used. Wikidata supplies each movie's Rotten Tomatoes, Metacritic, Letterboxd and MUBI IDs for its links. If it is unavailable, searches still work, with search links instead.
+
+Two settings choose where logs and traces are sent. Each is used only when set, so without either the API runs normally and sends telemetry nowhere:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT`: an OpenTelemetry (OTLP) receiver, such as the Aspire dashboard in step 6 of Local setup. If nothing is listening there, the API still answers normally.
+- `APPLICATIONINSIGHTS_CONNECTION_STRING`: Azure Monitor (Application Insights), for production.
 
 The first search of a city costs money (one LLM call) and OMDb quota. Its result is saved permanently. To search a city again from scratch, delete its `FilmingLocations` and set its `GeneratedAt` to null.
 
