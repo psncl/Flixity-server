@@ -3,8 +3,10 @@ using System.ClientModel.Primitives;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
+using Microsoft.OpenTelemetry;
 using OpenAI;
 using server.Common.Database;
+using server.Common.Telemetry;
 using server.Features.Cities;
 using server.Features.Movies;
 
@@ -16,6 +18,7 @@ public static class ConfigureServices
     {
         public void AddServices()
         {
+            builder.AddTelemetry();
             builder.AddDatabase();
             builder.AddGeocoder();
             builder.AddOmdbClient();
@@ -32,6 +35,13 @@ public static class ConfigureServices
             builder.Services.AddSingleton<CitySearchLocks>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton<UncachedSearchLimiter>();
+        }
+
+        /// <summary>Traces incoming requests and outbound HTTP calls, and exports them with the logs.</summary>
+        private void AddTelemetry()
+        {
+            var exporters = TelemetryExporters.Select(builder.Configuration);
+            builder.UseMicrosoftOpenTelemetry(options => options.Exporters = exporters);
         }
 
         private void AddGeocoder()
