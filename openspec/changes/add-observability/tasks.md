@@ -9,7 +9,7 @@
 
 ## 2. Privacy
 
-- [ ] 2.1 Remove the client IP address from request traces and make sure nothing else records it. Verify an integration test that a rate-limited search, given a known remote IP, has no telemetry containing that IP
+- [x] 2.1 Remove the client IP address from request traces and make sure nothing else records it. Verify an integration test that a rate-limited search, given a known remote IP, has no telemetry containing that IP
 - [ ] 2.2 Make sure the OMDb API key is redacted from outbound HTTP traces and from HttpClient logs. Verify an integration test that runs the real OMDb client over a fake HTTP handler with a known key, and finds the key in no captured log or trace
 
 ## 3. Database and LLM tracing

@@ -6,14 +6,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using OpenTelemetry;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using server.Common.Telemetry;
 
 namespace IntegrationTests;
 
 /// <summary>
-/// Collects the API's logs and finished trace spans in memory. Add it with
-/// <c>WithWebHostBuilder(telemetry.ConfigureApi)</c>, then read <see cref="Logs"/> and <see cref="Spans"/>.
+/// Collects the API's logs, finished trace spans and metrics in memory. Add it with
+/// <c>WithWebHostBuilder(telemetry.ConfigureApi)</c>, then read <see cref="Logs"/> and <see cref="Spans"/>,
+/// or <see cref="AllText"/> to search everything recorded.
 /// </summary>
 public class TelemetryCapture
 {
@@ -24,6 +26,7 @@ public class TelemetryCapture
     private const string UnreachableOtlpEndpoint = "http://localhost:1";
 
     private readonly LockedList<Activity> _spans = [];
+    private readonly LockedList<MetricSnapshot> _metrics = [];
 
     public FakeLogCollector Logs { get; } = new();
 
@@ -44,6 +47,7 @@ public class TelemetryCapture
                 // Keep every trace, whatever the app's sampling.
                 .SetSampler(new AlwaysOnSampler())
                 .AddInMemoryExporter(_spans));
+            services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddInMemoryExporter(_metrics));
         });
     }
 
@@ -63,7 +67,53 @@ public class TelemetryCapture
             $"No matching span. Spans: {string.Join(", ", Spans.Select(span => span.DisplayName))}");
     }
 
-    /// <summary>The exporter adds spans while a test reads them, so both lock.</summary>
+    public Task<Activity> WaitForRequestSpanAsync(string path) => WaitForSpanAsync(span =>
+        span.Kind == ActivityKind.Server && span.GetTagItem("url.path") as string == path);
+
+    /// <summary>
+    /// Every text and value recorded so far, from logs, spans and metrics, for checking that something
+    /// was never recorded. Metrics are only exported periodically, so this exports them first.
+    /// </summary>
+    public IReadOnlyList<string> AllText(IServiceProvider apiServices)
+    {
+        apiServices.GetRequiredService<MeterProvider>().ForceFlush();
+        var texts = new List<string>();
+
+        foreach (var log in Logs.GetSnapshot())
+        {
+            texts.Add(log.Message);
+            if (log.Exception is not null) texts.Add(log.Exception.ToString());
+            texts.AddRange(log.StructuredState?.Select(pair => $"{pair.Key}={pair.Value}") ?? []);
+            texts.AddRange(log.Scopes.Select(Describe));
+        }
+
+        foreach (var span in Spans)
+        {
+            texts.Add(span.DisplayName);
+            texts.Add(span.StatusDescription ?? "");
+            texts.AddRange(span.TagObjects.Select(tag => $"{tag.Key}={tag.Value}"));
+            texts.AddRange(span.Baggage.Select(item => $"{item.Key}={item.Value}"));
+            foreach (var spanEvent in span.Events)
+            {
+                texts.Add(spanEvent.Name);
+                texts.AddRange(spanEvent.Tags.Select(tag => $"{tag.Key}={tag.Value}"));
+            }
+        }
+
+        foreach (var metric in _metrics.Snapshot())
+        foreach (var point in metric.MetricPoints)
+        foreach (var tag in point.Tags)
+            texts.Add($"{metric.Name} {tag.Key}={tag.Value}");
+
+        return texts;
+    }
+
+    /// <summary>Scopes are often lists of key-value pairs, whose ToString doesn't show every value.</summary>
+    private static string Describe(object? scope) => scope is IEnumerable<KeyValuePair<string, object?>> pairs
+        ? string.Join(", ", pairs.Select(pair => $"{pair.Key}={pair.Value}"))
+        : scope?.ToString() ?? "";
+
+    /// <summary>The exporters add items while a test reads them, so both lock.</summary>
     private class LockedList<T> : Collection<T>
     {
         private readonly Lock _lock = new();
