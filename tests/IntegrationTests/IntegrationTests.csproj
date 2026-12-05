@@ -27,6 +27,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- Deploy scripts, tested as they are run in production -->
+        <None Include="..\..\deploy\*.sql" Link="deploy\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\..\src\server.csproj" />
     </ItemGroup>
 

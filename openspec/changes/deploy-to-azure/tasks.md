@@ -7,7 +7,7 @@
 
 ## 2. Migrations as a deploy step
 
-- [ ] 2.1 Add `deploy/create-app-role.sql`, run by `psql` as the admin user with the password as a `psql` variable, which creates the `flixity_app` role that can read and write rows in `public` but not change the schema, with default privileges for tables and sequences that later migrations create. Verify an integration test that runs the script on a new database, then applies the migrations as the admin, and as `flixity_app` saves and reads a City, while `CREATE TABLE` is refused
+- [x] 2.1 Add `deploy/create-app-role.sql`, run by `psql` as the admin user with the password as a `psql` variable, which creates the `flixity_app` role that can read and write rows in `public` but not change the schema, with default privileges for tables and sequences that later migrations create. Verify an integration test that runs the script on a new database, then applies the migrations as the admin, and as `flixity_app` saves and reads a City, while `CREATE TABLE` is refused
 - [ ] 2.2 Write the migration steps in `docs/deployment.md`: generate the idempotent script with `dotnet ef migrations script --idempotent`, review it, and apply it with `psql` from the `postgres:17-alpine` image. Verify by following the steps against a new database in the local `compose.yaml` container, twice, and checking that the second run changes nothing and the featured Cities are there
 
 ## 3. Azure resources
