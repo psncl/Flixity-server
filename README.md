@@ -223,6 +223,8 @@ Two settings choose where logs and traces are sent. Each is used only when set, 
 
 `OTEL_SERVICE_NAME` in `src/appsettings.json` names the API in telemetry (`flixity-server`).
 
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` is for Azure App Service only. There, HTTPS ends at App Service's front end, which passes each request on over HTTP and names the client in the `X-Forwarded-For` and `X-Forwarded-Proto` headers. The setting turns on ASP.NET Core's built-in handling of these headers, so the rate limit counts each client instead of the proxy, and HTTPS requests aren't redirected again. It takes only the last address in `X-Forwarded-For`, which the front end adds itself, so a client can't choose its own address by sending the header. It trusts any machine that connects to the app, though, so never turn it on where clients can reach the API directly, such as locally: there anyone could send the header and escape the limit. `ForwardedHeadersTests` checks both cases.
+
 The first search of a city costs money (one LLM call) and OMDb quota. Its result is saved permanently. To search a city again from scratch, delete its `FilmingLocations` and set its `GeneratedAt` to null.
 
 ## Filling in missing site IDs
