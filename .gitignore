@@ -7,3 +7,5 @@ riderModule.iml
 *.user
 
 .claude/worktrees/
+# Generated deploy scripts (docs/deployment.md)
+/artifacts/
