@@ -2,7 +2,7 @@
 
 ## 1. Client address behind the proxy
 
-- [ ] 1.1 Cover forwarded headers with integration tests that run the API with `FORWARDEDHEADERS_ENABLED=true` (what the `ASPNETCORE_FORWARDEDHEADERS_ENABLED` app setting turns on): two clients with different `X-Forwarded-For` from one proxy address are limited separately; a client that has reached the limit and sends `X-Forwarded-For: <other>, <its own>` still gets 429; a request with `X-Forwarded-Proto: https` isn't redirected; and no telemetry contains the forwarded address. Add a test that without the setting `X-Forwarded-For` is ignored. Change code only if a test fails. Verify the tests pass
+- [x] 1.1 Cover forwarded headers with integration tests that run the API with `FORWARDEDHEADERS_ENABLED=true` (what the `ASPNETCORE_FORWARDEDHEADERS_ENABLED` app setting turns on): two clients with different `X-Forwarded-For` from one proxy address are limited separately; a client that has reached the limit and sends `X-Forwarded-For: <other>, <its own>` still gets 429; a request with `X-Forwarded-Proto: https` isn't redirected; and no telemetry contains the forwarded address. Add a test that without the setting `X-Forwarded-For` is ignored. Change code only if a test fails. Verify the tests pass
 - [ ] 1.2 Document `ASPNETCORE_FORWARDEDHEADERS_ENABLED` under Settings in `README.md`: what it does, and why it is safe only behind App Service's front end. Verify the README names the same setting the tests use
 
 ## 2. Migrations as a deploy step
