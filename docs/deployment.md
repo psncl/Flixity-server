@@ -63,7 +63,50 @@ docker compose exec db psql -U flixity -d flixity -c "DROP ROLE flixity_app"
 
 ## Azure resources
 
-Created in `deploy-to-azure` group 3; each step is added here as it is done.
+Created in `deploy-to-azure` group 3; each step is added here as it is done. Recheck prices on the day: the plan relies on the Azure free account's 12 months of Flexible Server B1ms.
+
+Install the Azure CLI (`winget install Microsoft.AzureCLI`, then open a new terminal), sign in with `az login`, and check that `az account show` names the free-account subscription. Later steps reuse these PowerShell variables, so set them in each new session. The server name becomes `<name>.postgres.database.azure.com`, so it must be unique across Azure:
+
+```powershell
+$rg = "flixity-rg"
+$location = "uksouth"
+$server = "flixity-db-<suffix>"   # lowercase letters, digits and hyphens
+$admin = "flixityadmin"           # can't be admin, root, postgres or start with pg_
+```
+
+### Resource group and Postgres server
+
+A new subscription must be registered for each Azure service before it can create that service's resources; otherwise commands fail with `MissingSubscriptionRegistration`. Registering is free and only needed once per subscription. These are the services this document uses (Postgres, App Service, Key Vault, Application Insights and its workspace, and alerts):
+
+```powershell
+foreach ($ns in "Microsoft.DBforPostgreSQL", "Microsoft.Web", "Microsoft.KeyVault", "Microsoft.Insights", "Microsoft.OperationalInsights", "Microsoft.AlertsManagement") {
+  az provider register --namespace $ns --wait
+}
+```
+
+```powershell
+az group create --name $rg --location $location
+
+az postgres flexible-server create --resource-group $rg --name $server --location $location `
+  --tier Burstable --sku-name Standard_B1ms --storage-size 32 --version 17 `
+  --admin-user $admin --public-access None --yes
+
+az postgres flexible-server db create --resource-group $rg --server-name $server --name flixity
+```
+
+- `--tier` and `--storage-size` must be given: the defaults are General Purpose and 128 GB, which the free offer doesn't cover. Storage can grow later but never shrink.
+- High availability, geo-redundant backup and storage autogrow are off by default. Leave them off: each costs extra.
+- `--public-access None` turns on the public endpoint with **no** firewall rules, so nothing can connect yet. Don't use `0.0.0.0`: that allows every Azure customer's services.
+- With no `--admin-password`, the CLI makes one up and prints it once. Save it in your password manager, then clear the terminal. It's needed for migrations, never by the app.
+
+Check that the server is the free-account one: this should print `Standard_B1ms`, `Burstable`, `32`, `17`, `Disabled` and `Ready`:
+
+```powershell
+az postgres flexible-server show --resource-group $rg --name $server `
+  --query "{sku:sku.name, tier:sku.tier, storageGb:storage.storageSizeGb, version:version, highAvailability:highAvailability.mode, state:state}" --output table
+```
+
+Then, a day later, check in the portal under **Cost Management → Cost analysis** that the resource group shows no charge.
 
 ### Firewall
 
