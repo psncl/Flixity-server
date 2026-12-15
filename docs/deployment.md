@@ -6,7 +6,7 @@ You need the Azure CLI (`az login`), Docker (for `psql`, so nothing else to inst
 
 ## Database migrations
 
-The API never changes the schema itself. It connects as `flixity_app`, which can read and write rows but not create or change tables. Migrations run before each deploy of the app, as the server's admin user, from a SQL script you read first.
+The API never changes the schema itself. It connects as `flixity_app`, which can read and write rows but not create or change tables. Migrations run before each deploy of the app, as the server's admin user, from a SQL script you read first. The commands use the `$server` and `$admin` variables from [Azure resources](#azure-resources), so set those first.
 
 ### Once, on a new database: create the app's role
 
@@ -14,7 +14,7 @@ Run this **before** the first migration. Its default privileges give `flixity_ap
 
 ```powershell
 docker run --rm -it -v "${PWD}/deploy:/deploy:ro" postgres:17-alpine `
-  psql "host=<server>.postgres.database.azure.com dbname=flixity user=<admin> sslmode=verify-full sslrootcert=system" `
+  psql "host=$server.postgres.database.azure.com dbname=flixity user=$admin sslmode=verify-full sslrootcert=system" `
   -f /deploy/create-app-role.sql
 ```
 
@@ -34,7 +34,7 @@ docker run --rm -it -v "${PWD}/deploy:/deploy:ro" postgres:17-alpine `
 
    ```powershell
    docker run --rm -it -v "${PWD}/artifacts:/artifacts:ro" postgres:17-alpine `
-     psql "host=<server>.postgres.database.azure.com dbname=flixity user=<admin> sslmode=verify-full sslrootcert=system" `
+     psql "host=$server.postgres.database.azure.com dbname=flixity user=$admin sslmode=verify-full sslrootcert=system" `
      -v ON_ERROR_STOP=1 -f /artifacts/migrations.sql
    ```
 
@@ -92,25 +92,54 @@ az postgres flexible-server create --resource-group $rg --name $server --locatio
   --admin-user $admin --public-access None --yes
 
 az postgres flexible-server db create --resource-group $rg --server-name $server --name flixity
+
+az postgres flexible-server update --resource-group $rg --name $server --public-access Enabled
 ```
 
 - `--tier` and `--storage-size` must be given: the defaults are General Purpose and 128 GB, which the free offer doesn't cover. Storage can grow later but never shrink.
 - High availability, geo-redundant backup and storage autogrow are off by default. Leave them off: each costs extra.
-- `--public-access None` turns on the public endpoint with **no** firewall rules, so nothing can connect yet. Don't use `0.0.0.0`: that allows every Azure customer's services.
+- `--public-access None` is meant to turn on the public endpoint with **no** firewall rules, but with Azure CLI 2.94 it leaves public access `Disabled`. Then Azure refuses every firewall rule ("not supported for a server without public access enabled"), and nothing can ever connect, the app included. The `update` command turns the public endpoint on. It still has no firewall rules, so nothing can connect until you add one. Don't use `0.0.0.0` for either: it allows every Azure customer's services.
 - With no `--admin-password`, the CLI makes one up and prints it once. Save it in your password manager, then clear the terminal. It's needed for migrations, never by the app.
 
-Check that the server is the free-account one: this should print `Standard_B1ms`, `Burstable`, `32`, `17`, `Disabled` and `Ready`:
+Check that the server is the free-account one, with the public endpoint on: this should print `Standard_B1ms`, `Burstable`, `32`, `17`, `Disabled`, `Enabled` and `Ready`:
 
 ```powershell
 az postgres flexible-server show --resource-group $rg --name $server `
-  --query "{sku:sku.name, tier:sku.tier, storageGb:storage.storageSizeGb, version:version, highAvailability:highAvailability.mode, state:state}" --output table
+  --query "{sku:sku.name, tier:sku.tier, storageGb:storage.storageSizeGb, version:version, highAvailability:highAvailability.mode, publicAccess:network.publicNetworkAccess, state:state}" --output table
 ```
 
 Then, a day later, check in the portal under **Cost Management → Cost analysis** that the resource group shows no charge.
 
 ### Firewall
 
-Added in task 3.2.
+The server starts with no firewall rules, so nothing can connect. The app's outbound addresses are added with the app (below). To run the role script or migrations from your machine, allow your own public IPv4 address for as long as it takes, then remove the rule. Postgres stays closed to the internet the rest of the time.
+
+```powershell
+$myIp = Invoke-RestMethod https://api.ipify.org   # your public IPv4 address
+az postgres flexible-server firewall-rule create --resource-group $rg --server-name $server `
+  --name owner-ip --start-ip-address $myIp --end-ip-address $myIp
+```
+
+Run the steps you need. On a new server, that's [creating the app's role](#once-on-a-new-database-create-the-apps-role), then [applying the migrations](#each-deploy-apply-new-migrations). psql asks for the admin password that `az postgres flexible-server create` printed.
+
+To check that the app's role works, connect as `flixity_app` and list the featured Cities. This should print the seeded Cities:
+
+```powershell
+docker run --rm -it -v "${PWD}/deploy:/deploy:ro" postgres:17-alpine `
+  psql "host=$server.postgres.database.azure.com dbname=flixity user=flixity_app sslmode=verify-full sslrootcert=system" `
+  -f /deploy/check-app-role.sql
+```
+
+The query is in a file because Windows PowerShell 5.1 strips the double quotes inside arguments it passes to programs like `docker`. Postgres then lowercases `Cities` and reports `relation "cities" does not exist`.
+
+Then remove the rule, and check that the list is empty (or holds only the app's rules, once they exist):
+
+```powershell
+az postgres flexible-server firewall-rule delete --resource-group $rg --server-name $server --name owner-ip --yes
+az postgres flexible-server firewall-rule list --resource-group $rg --server-name $server --output table
+```
+
+If you forget to remove it, the server stays open only to your address, but that address may later be given to someone else on your ISP. Removing the rule each time makes the password the second lock rather than the only one.
 
 ## Deploying the app
 
