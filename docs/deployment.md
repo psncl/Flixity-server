@@ -76,10 +76,10 @@ $admin = "flixityadmin"           # can't be admin, root, postgres or start with
 
 ### Resource group and Postgres server
 
-A new subscription must be registered for each Azure service before it can create that service's resources; otherwise commands fail with `MissingSubscriptionRegistration`. Registering is free and only needed once per subscription. These are the services this document uses (Postgres, App Service, Key Vault, Application Insights and its workspace, and alerts):
+A new subscription must be registered for each Azure service before it can create that service's resources; otherwise commands fail with `MissingSubscriptionRegistration`. Registering is free and only needed once per subscription. These are the services this document uses (Postgres, App Service, Key Vault, Application Insights and its workspace, alerts, and quota requests):
 
 ```powershell
-foreach ($ns in "Microsoft.DBforPostgreSQL", "Microsoft.Web", "Microsoft.KeyVault", "Microsoft.Insights", "Microsoft.OperationalInsights", "Microsoft.AlertsManagement") {
+foreach ($ns in "Microsoft.DBforPostgreSQL", "Microsoft.Web", "Microsoft.KeyVault", "Microsoft.Insights", "Microsoft.OperationalInsights", "Microsoft.AlertsManagement", "Microsoft.Quota") {
   az provider register --namespace $ns --wait
 }
 ```
@@ -140,6 +140,95 @@ az postgres flexible-server firewall-rule list --resource-group $rg --server-nam
 ```
 
 If you forget to remove it, the server stays open only to your address, but that address may later be given to someone else on your ISP. Removing the rule each time makes the password the second lock rather than the only one.
+
+### Key Vault and secrets
+
+Vault and app names must also be unique across Azure. A vault name is 3 to 24 characters. Set these in each new session too:
+
+```powershell
+$vault = "flixity-kv-<suffix>"
+$plan = "flixity-plan"
+$app = "flixity-api-<suffix>"
+```
+
+```powershell
+az keyvault create --resource-group $rg --name $vault --location $location --sku standard --enable-rbac-authorization true
+
+$vaultId = az keyvault show --name $vault --query id --output tsv
+$myId = az ad signed-in-user show --query id --output tsv
+az role assignment create --role "Key Vault Secrets Officer" --assignee-object-id $myId --assignee-principal-type User --scope $vaultId
+```
+
+The role is needed even though you own the subscription: owning a vault lets you manage it, not read or write its secrets.
+
+Wait a few minutes for the role to take effect, then save the secrets. The script asks for `flixity_app`'s password and the OpenAI and OMDb keys, without showing them. If it reports `Forbidden`, wait a little longer and run it again:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy/set-secrets.ps1 -Vault $vault -Server $server
+az keyvault secret list --vault-name $vault --query "[].name" --output tsv
+```
+
+The second command should print `db-connection`, `omdb-api-key` and `openai-api-key`. To change one secret later, run the script again and leave the others blank.
+
+### Web app
+
+A new subscription may be allowed no F1 instances, and then creating the plan fails with `Current Limit (F1 App Service instances): 0`. A Free Trial subscription can't raise its quotas, so:
+
+1. Create a budget alert under **Cost Management → Budgets**, then upgrade the subscription to pay-as-you-go. Upgrading turns off the trial's spending limit, and a budget only warns: it doesn't stop spending.
+2. On the portal's [Quotas page](https://aka.ms/azure-quota), choose the provider **App Service (Public Preview)** and the region UK South, and request a new F1 limit of 1. This needs `Microsoft.Quota` to be registered (above). If the request is refused, open a support request with the issue type **Service and subscription limits (quotas)**.
+
+```powershell
+az appservice plan create --resource-group $rg --name $plan --location $location --is-linux --sku F1
+
+az webapp create --resource-group $rg --plan $plan --name $app --runtime "DOTNETCORE:10.0" `
+  --https-only true --assign-identity "[system]"
+
+$appIdentity = az webapp identity show --resource-group $rg --name $app --query principalId --output tsv
+az role assignment create --role "Key Vault Secrets User" --assignee-object-id $appIdentity --assignee-principal-type ServicePrincipal --scope $vaultId
+```
+
+The app's identity is an account that Azure manages for it, with no password to store. It can read the vault's secrets but not change them.
+
+The app settings go through a file, because `cmd.exe`, which runs `az`, can misread the parentheses in a Key Vault reference. The file holds no secrets, only references:
+
+```powershell
+New-Item -ItemType Directory -Force artifacts | Out-Null
+ConvertTo-Json @(
+  @{ name = "ConnectionStrings__Database"; value = "@Microsoft.KeyVault(VaultName=$vault;SecretName=db-connection)"; slotSetting = $false }
+  @{ name = "OPENAI_API_KEY"; value = "@Microsoft.KeyVault(VaultName=$vault;SecretName=openai-api-key)"; slotSetting = $false }
+  @{ name = "OMDB_API_KEY"; value = "@Microsoft.KeyVault(VaultName=$vault;SecretName=omdb-api-key)"; slotSetting = $false }
+  @{ name = "ASPNETCORE_FORWARDEDHEADERS_ENABLED"; value = "true"; slotSetting = $false }
+) | Out-File artifacts/appsettings.azure.json -Encoding ascii
+
+az webapp config appsettings set --resource-group $rg --name $app --settings "@artifacts/appsettings.azure.json" --query "[].name" --output tsv
+```
+
+Check that the app can read all three secrets. Each should say `Resolved`:
+
+```powershell
+$appId = az webapp show --resource-group $rg --name $app --query id --output tsv
+az rest --method get --url "https://management.azure.com$appId/config/configreferences/appsettings?api-version=2022-03-01" `
+  --query "properties.keyToReferenceStatuses" --output json
+```
+
+If one doesn't, the app's role may not have taken effect yet. Wait a few minutes, run the `appsettings set` command again (changing settings makes App Service fetch the secrets again), and recheck. The portal shows the same status under the app's **Environment variables**.
+
+### Database firewall for the app
+
+F1 apps share outbound addresses, and the one in use can change within a fixed list. Allow the whole list:
+
+```powershell
+$ips = (az webapp show --resource-group $rg --name $app --query possibleOutboundIpAddresses --output tsv) -split ","
+foreach ($ip in $ips) {
+  az postgres flexible-server firewall-rule create --resource-group $rg --server-name $server `
+    --name "app-$($ip -replace '\.', '-')" --start-ip-address $ip --end-ip-address $ip --query name --output tsv
+}
+
+$rules = @(az postgres flexible-server firewall-rule list --resource-group $rg --server-name $server --query "[].name" --output tsv)
+"$($rules.Count) rules for $($ips.Count) addresses"
+```
+
+The two numbers should match. The rules are added one at a time, because the server handles one change at a time, so this takes several minutes. Repeat it after changing the plan, which can change the list. Other customers' apps share these addresses, so the password and TLS still matter.
 
 ## Deploying the app
 
